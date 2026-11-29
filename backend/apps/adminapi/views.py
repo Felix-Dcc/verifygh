@@ -1508,13 +1508,21 @@ class AdminSystemHealthView(AdminBase, APIView):
 
     def get(self, request):
         from apps.catalog.models import Provider
+        from apps.common.errors import ServiceUnavailable
         from apps.payments.registry import get_payment_provider
+        from apps.pricing.engine import pricing_fx
         from apps.pricing.rates import latest_rate_row
         from apps.verification.registry import get_provider
 
         verification = get_provider()
         payments = get_payment_provider()
         rate = latest_rate_row()
+        # The rate prices are actually built on (manual or market + adjustment),
+        # not the market reference: those differ, and the card showed the wrong one.
+        try:
+            fx = pricing_fx("USD")
+        except ServiceUnavailable:
+            fx = None
         # A switched-off provider is not called, not even to ask if it is up.
         verification_row = Provider.objects.filter(adapter_key=verification.key).first()
         verification_enabled = verification_row is None or verification_row.is_enabled
@@ -1536,10 +1544,11 @@ class AdminSystemHealthView(AdminBase, APIView):
                     "is_mock": payments.key == "mock",
                 },
                 "exchange_rate": {
-                    "configured": rate is not None,
-                    "rate": str(rate.rate) if rate else None,
+                    "configured": fx is not None,
+                    "rate": str(fx.rate) if fx else None,
                     "fetched_at": rate.fetched_at if rate else None,
-                    "source": rate.source if rate else None,
+                    "source": fx.mode.lower() if fx else None,
+                    "market_rate": str(rate.rate) if rate else None,
                 },
                 "pricing_rules": PricingRule.objects.filter(is_active=True).count(),
                 "providers": [

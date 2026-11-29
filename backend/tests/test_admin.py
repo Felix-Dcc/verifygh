@@ -241,6 +241,20 @@ def test_health_reports_that_we_are_running_on_mocks(as_admin, catalog):
     assert response.data["exchange_rate"]["configured"] is True
 
 
+def test_health_shows_the_pricing_rate_not_the_market_reference(as_admin, catalog):
+    from decimal import Decimal
+
+    from apps.pricing.engine import pricing_fx
+    from apps.pricing.models import PricingFXRate
+
+    PricingFXRate.objects.update_or_create(
+        base_currency="USD", defaults={"mode": "MANUAL", "manual_rate": Decimal("12.80")})
+    assert pricing_fx("USD").rate == Decimal("12.80")
+
+    rate = as_admin.get("/api/v1/admin/health/").data["exchange_rate"]
+    assert Decimal(rate["rate"]) == Decimal("12.80") and rate["source"] == "manual"
+
+
 def test_offerings_show_provider_cost_beside_customer_price(as_admin, catalog):
     response = as_admin.get("/api/v1/admin/offerings/?service=instagram")
 
