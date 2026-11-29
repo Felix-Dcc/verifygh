@@ -145,7 +145,7 @@ def _row(offering: ProviderService, quote) -> dict:
     }
 
 
-def country_rows(country_code: str) -> list[dict]:
+def country_rows(country_code: str, *, refresh: bool = False) -> list[dict]:
     """Every service sold in one country, priced, one row each. Cached briefly.
 
     Where several providers offer the same service, the one the purchase would
@@ -162,7 +162,7 @@ def country_rows(country_code: str) -> list[dict]:
     from apps.pricing.engine import NoPricingRule, quote_many
 
     key = _ROWS_KEY.format(country=country_code)
-    rows = cache.get(key)
+    rows = None if refresh else cache.get(key)
     if rows is not None:
         return rows
 
@@ -260,7 +260,7 @@ def paginate(rows: list, page: int, page_size: int) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def popular_slugs(country_code: str) -> list[str]:
+def popular_slugs(country_code: str, *, refresh: bool = False) -> list[str]:
     """Staff picks first, then services with real recent activity here.
 
     Activity counts only what happened on this platform in the last 30 days:
@@ -268,7 +268,7 @@ def popular_slugs(country_code: str) -> list[str]:
     service with no activity and no staff pick is simply not popular.
     """
     key = _POPULAR_KEY.format(country=country_code)
-    cached = cache.get(key)
+    cached = None if refresh else cache.get(key)
     if cached is not None:
         return cached
 

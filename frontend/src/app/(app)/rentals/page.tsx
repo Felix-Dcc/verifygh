@@ -165,7 +165,7 @@ function InboxPreview() {
             <li
               key={message.slug}
               className="rise-in flex items-start gap-2.5 rounded-2xl bg-white/8 p-2.5 ring-1 ring-white/10"
-              style={{ animationDelay: `${200 + index * 180}ms` }}
+              style={{ animationDelay: `${100 + index * 90}ms` }}
             >
               <ServiceLogo name={message.app} src={icons[message.slug]} slug={message.slug} size="xs" />
               <span className="min-w-0 flex-1">

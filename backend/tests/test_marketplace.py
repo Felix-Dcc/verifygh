@@ -576,3 +576,19 @@ def test_admin_sees_cost_price_and_margin(super_admin, catalog):
     row = rows[0]
     assert Decimal(row["customer_price"]) - Decimal(row["base_cost"]) == Decimal(row["margin"])
     assert Decimal(row["customer_price"]) >= Decimal(row["cost_floor"])
+
+
+def test_the_warm_up_task_rebuilds_the_cached_catalogue(catalog):
+    # Requests read the cache; the worker replaces it before it can expire.
+    from django.core.cache import cache
+
+    from apps.catalog import marketplace as mp
+    from apps.catalog.tasks import warm_marketplace
+
+    key = mp._ROWS_KEY.format(country="US")
+    cache.set(key, ["stale"], 60)
+    assert mp.country_rows("US") == ["stale"]
+
+    assert warm_marketplace() == len(mp.marketplace_country_codes())
+    rows = cache.get(key)
+    assert rows != ["stale"] and any(row["slug"] for row in rows)

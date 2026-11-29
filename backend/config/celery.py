@@ -35,6 +35,12 @@ app.conf.beat_schedule = {
         "task": "apps.pricing.tasks.refresh_exchange_rate",
         "schedule": crontab(minute=0, hour="*/6"),
     },
+    # Keeps the priced catalogue cached (rows live 45 s) so no visitor waits
+    # for it to be rebuilt; see apps.catalog.tasks.warm_marketplace.
+    "warm-marketplace": {
+        "task": "apps.catalog.tasks.warm_marketplace",
+        "schedule": 30.0,
+    },
     # Out-of-stock offerings only: returning stock shows within two minutes.
     "recheck-stock": {
         "task": "apps.catalog.tasks.recheck_stock",

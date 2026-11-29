@@ -321,7 +321,7 @@ function WaitScreen({ featured, arrived }: { featured?: MarketRow; arrived: bool
       {arrived ? (
         <div
           className="drop-in absolute inset-x-2.5 top-1 z-20 rounded-2xl bg-raised p-3 shadow-pop ring-1 ring-line"
-          style={{ animationDelay: "1400ms" }}
+          style={{ animationDelay: "700ms" }}
         >
           <p className="flex items-center gap-1.5 text-[0.5625rem] font-bold uppercase tracking-[0.12em] text-azure">
             <MessageIcon className="h-3 w-3" /> SMS received · {name}
@@ -350,7 +350,7 @@ function VerifyScreen({ featured, run }: { featured?: MarketRow; run: boolean })
               <span
                 key={index}
                 className="rise-in code flex h-9 items-center justify-center rounded-lg border border-success-200 bg-surface text-base font-semibold text-success-700"
-                style={{ animationDelay: `${200 + index * 180}ms` }}
+                style={{ animationDelay: `${100 + index * 90}ms` }}
               >
                 {digit}
               </span>
@@ -359,7 +359,7 @@ function VerifyScreen({ featured, run }: { featured?: MarketRow; run: boolean })
           <p
             key={run ? "ok" : "rest-ok"}
             className="rise-in mt-3 flex items-center gap-1.5 text-caption font-semibold text-success-700"
-            style={{ animationDelay: "1400ms" }}
+            style={{ animationDelay: "700ms" }}
           >
             <CheckCircleIcon className="h-4 w-4" /> Code received
           </p>

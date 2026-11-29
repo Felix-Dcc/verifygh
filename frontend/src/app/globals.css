@@ -567,14 +567,14 @@
   /* Reveal on scroll (Reveal in device.tsx): slow, upward, once. */
   &[data-reveal='hidden'] {
     opacity: 0;
-    transform: translateY(28px);
+    transform: translateY(16px);
   }
   &[data-reveal='shown'] {
     opacity: 1;
     transform: none;
     transition:
-      opacity 700ms ease-out,
-      transform 900ms cubic-bezier(0.16, 1, 0.3, 1);
+      opacity 300ms ease-out,
+      transform 400ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 }
 
@@ -588,14 +588,14 @@
 }
 
 @utility drop-in {
-  animation: drop-in 600ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: drop-in 350ms cubic-bezier(0.16, 1, 0.3, 1) both;
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }
 }
 
 @utility rise-in {
-  animation: rise-in 500ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: rise-in 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }

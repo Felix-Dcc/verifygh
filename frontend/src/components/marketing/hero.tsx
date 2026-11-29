@@ -184,7 +184,7 @@ function VerificationScreen({ whatsapp }: { whatsapp?: MarketRow }) {
         </div>
 
         <div key={cycle} className="flex flex-col gap-2.5">
-          <div className="drop-in rounded-2xl border border-azure/25 bg-azure/[0.07] p-3" style={{ animationDelay: "300ms" }}>
+          <div className="drop-in rounded-2xl border border-azure/25 bg-azure/[0.07] p-3" style={{ animationDelay: "150ms" }}>
             <p className="text-[0.5625rem] font-bold uppercase tracking-[0.12em] text-azure">SMS received · now</p>
             <p className="mt-1 text-[0.6875rem] leading-snug text-ink-soft">
               Your WhatsApp code is {EXAMPLE_CODE.slice(0, 3)}-{EXAMPLE_CODE.slice(3)}. Don&apos;t share this code
@@ -197,7 +197,7 @@ function VerificationScreen({ whatsapp }: { whatsapp?: MarketRow }) {
               <span
                 key={index}
                 className="rise-in code flex h-10 items-center justify-center rounded-lg border border-line-strong bg-surface text-lg font-semibold text-ink"
-                style={{ animationDelay: `${900 + index * 140}ms` }}
+                style={{ animationDelay: `${400 + index * 70}ms` }}
               >
                 {digit}
               </span>
@@ -206,7 +206,7 @@ function VerificationScreen({ whatsapp }: { whatsapp?: MarketRow }) {
 
           <p
             className="rise-in flex items-center gap-1.5 px-0.5 text-caption font-semibold text-success-700"
-            style={{ animationDelay: "1850ms" }}
+            style={{ animationDelay: "900ms" }}
           >
             <CheckCircleIcon className="h-4 w-4" />
             Code received
