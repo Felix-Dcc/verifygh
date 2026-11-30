@@ -1059,3 +1059,15 @@ def test_the_top_up_total_updates_when_a_top_up_is_recorded(
     assert totals["by_currency"] == [{"currency": "USD", "amount": "25.0000", "count": 1}]
     assert Decimal(totals["paid_ghs"]) == Decimal("312.50")
     assert totals["without_paid_ghs"] == 0
+
+
+def test_an_unauthorised_supplier_is_not_on_the_funding_page():
+    # Synced for price comparison only: no balance to read, nothing to fund.
+    from apps.funding.services import _funded_providers
+
+    Provider.objects.update_or_create(adapter_key="smspool", defaults={
+        "name": "Smspool", "is_enabled": True, "resale_authorized": False})
+    assert not _funded_providers().filter(adapter_key="smspool").exists()
+
+    Provider.objects.filter(adapter_key="smspool").update(resale_authorized=True)
+    assert _funded_providers().filter(adapter_key="smspool").exists()

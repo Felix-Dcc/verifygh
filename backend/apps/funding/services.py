@@ -628,7 +628,10 @@ def _funded_providers():
     from apps.catalog.models import Provider
     from apps.verification.registry import available_adapters
 
-    return Provider.objects.filter(is_enabled=True, adapter_key__in=available_adapters())
+    # Only suppliers we may resell from are funded: an unauthorised one (synced
+    # for price comparison only) has no balance worth reading or alerting on.
+    return Provider.objects.filter(is_enabled=True, resale_authorized=True,
+                                   adapter_key__in=available_adapters())
 
 
 def sync_all() -> dict:
