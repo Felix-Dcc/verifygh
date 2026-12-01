@@ -234,3 +234,29 @@ def test_a_collection_that_is_not_ours_is_still_flagged(mojopay, api):
         "merchant_reference": "NOT-OURS"}}}
     webhook(api, body)
     assert PaymentWebhookEvent.objects.filter(processed=False, signature_valid=True).exists()
+
+
+def test_a_rejected_webhook_keeps_what_it_claims_to_be(mojopay, user, api):
+    """1,834 rejected callbacks (26 Nov - 1 Dec 2026) could not be traced: only
+    a body hash was kept. The claimed type and id now are - and nothing else."""
+    from apps.payments.models import PaymentWebhookEvent
+
+    payment = deposit(user)
+    webhook(api, event(payment), secret="wrong-secret")
+    record = PaymentWebhookEvent.objects.get(signature_valid=False)
+    assert record.event_type == "unverified"
+    assert record.payload == {"claimed_type": "collection.succeeded",
+                              "claimed_id": "EVT_" + "A" * 24}
+    assert record.headers["mojopay-signature"] == "[PRESENT]"
+    assert not record.processed and record.reference == ""
+    payment.refresh_from_db()
+    assert payment.status != PaymentStatus.SUCCESS
+
+
+def test_an_unreadable_rejected_webhook_is_still_recorded(mojopay, api):
+    from apps.payments.models import PaymentWebhookEvent
+
+    api.post(URL, data=b"not json", content_type="application/json",
+             HTTP_MOJOPAY_SIGNATURE="t=1,v1=00")
+    record = PaymentWebhookEvent.objects.get(signature_valid=False)
+    assert record.payload == {"claimed_type": "", "claimed_id": ""}

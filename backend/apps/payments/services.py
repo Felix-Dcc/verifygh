@@ -9,6 +9,7 @@ webhook, or our own outbound `fetch_charge` during reconciliation.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from datetime import timedelta
 from decimal import Decimal
@@ -69,7 +70,7 @@ UNPARSED_EVENT_TYPE = "unparsed"
 # warehouse a provider's auth headers.
 _KEPT_HEADERS = {
     "content-type", "user-agent", "x-forwarded-for", "x-request-id",
-    "x-paystack-signature", "x-mock-signature", "x-sendi-signature",
+    "x-paystack-signature", "x-mock-signature", "x-sendi-signature", "mojopay-signature",
 }
 
 
@@ -520,14 +521,15 @@ def process_webhook(*, provider_key: str, raw_body: bytes, headers: dict,
     provider = get_payment_provider(provider_key)
 
     if not provider.verify_webhook(raw_body, headers):
-        logger.error("webhook_signature_invalid", extra={"provider": provider_key})
+        claimed = _claimed_identity(raw_body)
+        logger.error("webhook_signature_invalid", extra={"provider": provider_key, **claimed})
         _record_event(
             provider_key=provider_key,
             event_id=f"unverified:{hashlib.sha256(raw_body).hexdigest()[:32]}",
             event_type="unverified",
             reference="",
             signature_valid=False,
-            payload={},
+            payload=claimed,
             headers=headers,
             raw_body=raw_body,
             remote_ip=remote_ip,
@@ -606,6 +608,30 @@ def process_webhook(*, provider_key: str, raw_body: bytes, headers: dict,
         PaymentWebhookEvent.objects.filter(pk=record.pk).update(payment=payment)
     record.mark_processed()
     return WebhookResult("processed", "", payment)
+
+
+def _claimed_identity(raw_body: bytes) -> dict:
+    """The event type and id a rejected webhook says it carries - nothing more.
+
+    Without these, 1,834 MojoPay callbacks rejected between 26 Nov and 1 Dec
+    2026 could not be traced to any event. They are what an unverified sender
+    *claims*: kept for diagnosis, never acted on, and the body itself is still
+    not stored.
+    """
+    try:
+        body = json.loads(raw_body.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return {"claimed_type": "", "claimed_id": ""}
+    if not isinstance(body, dict):
+        return {"claimed_type": "", "claimed_id": ""}
+
+    def text(value) -> str:
+        return value[:64] if isinstance(value, str) else ""
+
+    return {
+        "claimed_type": text(body.get("type")) or text(body.get("event")),
+        "claimed_id": text(body.get("id")),
+    }
 
 
 def _record_event(*, provider_key: str, event_id: str, event_type: str, reference: str,
