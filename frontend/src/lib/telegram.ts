@@ -13,5 +13,5 @@ export function telegramLink(draft?: string): string {
   return draft ? `${base}?text=${encodeURIComponent(draft)}` : base;
 }
 
-/** The draft for a customer asking to top up by hand while top-ups are paused. */
-export const MANUAL_DEPOSIT_DRAFT = "Hi VerifyGH, I'd like to make a manual deposit.";
+/** The handle as customers see it, e.g. "@Getverifygh". */
+export const TELEGRAM_HANDLE = `@${TELEGRAM_USERNAME}`;

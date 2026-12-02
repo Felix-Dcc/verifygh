@@ -10,7 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Button, cn } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api } from "@/lib/api";
-import { MANUAL_DEPOSIT_DRAFT, telegramLink } from "@/lib/telegram";
+import { TELEGRAM_HANDLE, telegramLink } from "@/lib/telegram";
 import type { AdminMaintenance, MaintenanceMode, SiteStatus } from "@/lib/types";
 
 /**
@@ -60,9 +60,9 @@ export function MaintenanceBanner() {
           {!data.deposits_open ? (
             <>
               {" "}
-              <a href={telegramLink(MANUAL_DEPOSIT_DRAFT)} target="_blank" rel="noopener noreferrer"
+              <a href={telegramLink()} target="_blank" rel="noopener noreferrer"
                 className="font-semibold underline underline-offset-2 hover:no-underline">
-                Message us on Telegram
+                Chat {TELEGRAM_HANDLE} on Telegram
               </a>
             </>
           ) : null}
