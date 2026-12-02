@@ -10,6 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Button, cn } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api } from "@/lib/api";
+import { MANUAL_DEPOSIT_DRAFT, telegramLink } from "@/lib/telegram";
 import type { AdminMaintenance, MaintenanceMode, SiteStatus } from "@/lib/types";
 
 /**
@@ -56,6 +57,15 @@ export function MaintenanceBanner() {
         <span>
           {data.message}
           {data.expected_back_at ? ` Expected back around ${clock(data.expected_back_at)}.` : ""}
+          {!data.deposits_open ? (
+            <>
+              {" "}
+              <a href={telegramLink(MANUAL_DEPOSIT_DRAFT)} target="_blank" rel="noopener noreferrer"
+                className="font-semibold underline underline-offset-2 hover:no-underline">
+                Message us on Telegram
+              </a>
+            </>
+          ) : null}
         </span>
       </p>
     </div>

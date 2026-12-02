@@ -54,7 +54,7 @@ BUYING_NOTICE = (
 ALL_NOTICE = BUYING_NOTICE + " Top-ups are paused too."
 DEPOSITS_NOTICE = (
     "Top-ups are paused for a short while. Your balance is safe, and you can still buy "
-    "numbers with it."
+    "numbers with it. Text our team on Telegram for a manual deposit."
 )
 
 #: How far ahead "expected back" may be shown.

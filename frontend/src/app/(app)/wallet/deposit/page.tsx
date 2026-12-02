@@ -16,8 +16,10 @@ import {
   LockIcon,
   PhoneIcon,
   ShieldIcon,
+  TelegramIcon,
 } from "@/components/icons";
 import { NetworkLogo } from "@/components/network-logo";
+import { MANUAL_DEPOSIT_DRAFT, telegramLink } from "@/lib/telegram";
 import {
   Alert,
   Button,
@@ -228,7 +230,16 @@ function DepositForm({
         <p className="mt-2 max-w-sm text-sm text-ink-muted">
           {options.deposits_disabled_reason}
         </p>
-        <ButtonLink href="/wallet" variant="secondary" fullWidth size="lg" className="mt-6 w-full max-w-xs">
+        <a
+          href={telegramLink(MANUAL_DEPOSIT_DRAFT)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-6 inline-flex min-h-12 w-full max-w-xs items-center justify-center gap-2 rounded-xl bg-[#229ED9] px-4 text-sm font-semibold text-white transition-opacity hover:opacity-90 focus-visible:shadow-focus focus-visible:outline-hidden"
+        >
+          <TelegramIcon className="h-5 w-5" />
+          Message us on Telegram
+        </a>
+        <ButtonLink href="/wallet" variant="secondary" fullWidth size="lg" className="mt-3 w-full max-w-xs">
           Back to wallet
         </ButtonLink>
       </Card>

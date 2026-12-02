@@ -4,13 +4,13 @@ import { usePathname } from "next/navigation";
 
 import { TelegramIcon } from "@/components/icons";
 import { cn } from "@/components/ui/primitives";
+import { telegramLink } from "@/lib/telegram";
 
 /**
  * Support lives on Telegram: the bubble opens a chat with the support account.
  * Hidden on a single order or rental, where it would cover the page's own actions.
  */
 
-const USERNAME = (process.env.NEXT_PUBLIC_TELEGRAM_USERNAME || "Getverifygh").replace(/^@/, "").trim();
 // A generic draft only: nothing about the customer goes in the URL.
 const DRAFT = "Hi VerifyGH, I need help with ";
 
@@ -20,7 +20,7 @@ export function TelegramBubble() {
 
   return (
     <a
-      href={`https://t.me/${USERNAME}?text=${encodeURIComponent(DRAFT)}`}
+      href={telegramLink(DRAFT)}
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat with support on Telegram (opens Telegram)"
