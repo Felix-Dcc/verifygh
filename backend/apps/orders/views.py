@@ -108,8 +108,10 @@ class OrderViewSet(
         """
         serializer = QuoteSerializer(data=request.query_params)
         serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
         priced = services.quote(
-            serializer.validated_data["service"], serializer.validated_data["country"]
+            data["service"], data["country"],
+            services.parse_number_options(data.get("area_codes", ""), data.get("carriers", "")),
         )
         from apps.wallet.services import get_or_create_wallet
 
@@ -117,6 +119,14 @@ class OrderViewSet(
         priced["wallet_balance"] = str(wallet.balance)
         priced["sufficient_balance"] = wallet.balance >= Decimal(priced["price"])
         return Response(priced)
+
+    @action(detail=False, methods=["get"], url_path="number-options")
+    def number_options(self, request):
+        """Area codes and carriers the buy screen may offer for a service."""
+        serializer = QuoteSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        return Response(services.number_options(
+            serializer.validated_data["service"], serializer.validated_data["country"]))
 
     @action(detail=False, methods=["get"])
     def eligibility(self, request):
@@ -143,6 +153,10 @@ class OrderViewSet(
             country_code=serializer.validated_data["country"],
             idempotency_key=idempotency_key,
             request=request,
+            options=services.parse_number_options(
+                serializer.validated_data.get("area_codes", ""),
+                serializer.validated_data.get("carriers", ""),
+            ),
         )
 
         # Talk to the provider after the money transaction has committed.

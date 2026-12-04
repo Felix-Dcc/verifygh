@@ -16,11 +16,15 @@ timeouts under load.
 
 from __future__ import annotations
 
+import copy
+import dataclasses
 import logging
+import re
 from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
@@ -36,6 +40,7 @@ from apps.common.errors import (
     ProviderError,
     ServiceUnavailable,
     TermsNotAccepted,
+    ValidationFailed,
 )
 from apps.common.ids import order_reference, refund_reference
 from apps.common.money import TWO_PLACES, ZERO, format_ghs, quantize, round_to
@@ -240,12 +245,14 @@ def _check_daily_spend(wallet, price) -> None:
 # ---------------------------------------------------------------------------
 
 
-def resolve_offering(service_slug: str, country_code: str) -> ProviderService:
+def resolve_offering(service_slug: str, country_code: str,
+                     options: dict | None = None) -> ProviderService:
     """The preferred offering for a (service, country) pair - what we quote."""
-    return candidate_offerings(service_slug, country_code)[0]
+    return candidate_offerings(service_slug, country_code, options)[0]
 
 
-def candidate_offerings(service_slug: str, country_code: str) -> list[ProviderService]:
+def candidate_offerings(service_slug: str, country_code: str,
+                        options: dict | None = None) -> list[ProviderService]:
     """Every offering that could fill a (service, country) order, best first.
 
     Only providers that are enabled, have a registered adapter *and* have
@@ -296,10 +303,157 @@ def candidate_offerings(service_slug: str, country_code: str) -> list[ProviderSe
             "No numbers are available for that service and country right now.",
             code="NO_AVAILABILITY",
         )
+    if options:
+        # An area code or carrier can only be asked of a provider that takes one.
+        offerings = [offering for offering in offerings if _takes_options(offering)]
+        if not offerings:
+            raise ServiceUnavailable(
+                "Choosing an area code or carrier isn't available for this service right "
+                "now. Choose \"Any\" to buy.",
+                code="NUMBER_OPTIONS_UNAVAILABLE",
+            )
     return offerings
 
 
-def purchasable_offering(service_slug: str, country_code: str) -> ProviderService:
+# ---------------------------------------------------------------------------
+# Area code and carrier (TextVerified)
+# ---------------------------------------------------------------------------
+
+#: Enough for a whole state (California has ~40); the provider takes a list.
+MAX_AREA_CODES = 50
+#: How long a price with an area code or carrier is reused before asking again.
+OPTION_COST_SECONDS = 600
+
+
+def _takes_options(offering: ProviderService) -> bool:
+    try:
+        return get_provider(offering.provider.adapter_key).supports_number_options
+    except ServiceUnavailable:
+        return False
+
+
+def parse_number_options(area_codes="", carriers="") -> dict:
+    """"201,203" and "att" -> {"area_codes": [...], "carriers": [...]}; {} for Any.
+
+    Only the shape is checked here; `check_number_options` checks the values
+    against what the provider actually offers.
+    """
+    def split(value) -> list[str]:
+        items = value if isinstance(value, list | tuple) else str(value or "").split(",")
+        return sorted({str(item).strip().lower() for item in items if str(item).strip()})
+
+    codes, nets = split(area_codes), split(carriers)
+    if any(not re.fullmatch(r"\d{3}", code) for code in codes):
+        raise ValidationFailed("An area code is three digits, like 201.")
+    if len(codes) > MAX_AREA_CODES:
+        raise ValidationFailed(f"Choose at most {MAX_AREA_CODES} area codes.")
+    if any(not re.fullmatch(r"[a-z]{1,8}", net) for net in nets):
+        raise ValidationFailed("That carrier is not one we offer.")
+    options = {}
+    if codes:
+        options["area_codes"] = codes
+    if nets:
+        options["carriers"] = nets
+    return options
+
+
+def check_number_options(offering: ProviderService, options: dict) -> None:
+    """Refuse an area code or carrier the provider does not offer."""
+    if not options:
+        return
+    provider = get_provider(offering.provider.adapter_key)
+    unknown = set(options.get("carriers", [])) - set(provider.CARRIERS)
+    if unknown:
+        raise ValidationFailed("That carrier is not one we offer.")
+    if options.get("area_codes"):
+        try:
+            offered = {row["code"] for row in provider.area_codes()}
+        except (ProviderError, ServiceUnavailable):
+            offered = set()  # list unreachable: the provider itself refuses a bad one
+        missing = [code for code in options["area_codes"] if offered and code not in offered]
+        if missing:
+            raise ValidationFailed(f"Area code {missing[0]} is not available.")
+
+
+def describe_number_options(options: dict, carriers: dict | None = None,
+                            states: dict | None = None) -> str:
+    """"New Jersey 201 or 551, AT&T" - for the order timeline."""
+    parts = []
+    if options.get("area_codes"):
+        by_state: dict[str, list[str]] = {}
+        for code in options["area_codes"]:
+            by_state.setdefault((states or {}).get(code, ""), []).append(code)
+        parts.append("; ".join(
+            f"{state + ' ' if state else 'area code '}{' or '.join(codes)}"
+            for state, codes in by_state.items()))
+    if options.get("carriers"):
+        names = [(carriers or {}).get(net, net.upper()) for net in options["carriers"]]
+        parts.append(" or ".join(names))
+    return ", ".join(parts)
+
+
+def number_options(service_slug: str, country_code: str) -> dict:
+    """What the buy screen may offer: area codes and carriers, when the provider takes them."""
+    try:
+        offerings = candidate_offerings(service_slug, country_code, {"any": True})
+    except (ServiceUnavailable, NotFound, ValidationFailed):
+        return {"available": False, "area_codes": [], "carriers": []}
+    provider = get_provider(offerings[0].provider.adapter_key)
+    try:
+        area_codes = provider.area_codes()
+    except (ProviderError, ServiceUnavailable):
+        logger.warning("area_codes_unavailable")
+        area_codes = []
+    return {
+        "available": True,
+        "area_codes": area_codes,
+        "carriers": [{"code": code, "name": name} for code, name in provider.CARRIERS.items()],
+    }
+
+
+def _option_cost(offering: ProviderService, options: dict) -> Decimal:
+    """The provider's own price with these options on, in its currency."""
+    area, carrier = bool(options.get("area_codes")), bool(options.get("carriers"))
+    key = f"number_option_cost:{offering.pk}:{int(area)}{int(carrier)}"
+    cached = cache.get(key)
+    if cached:
+        return Decimal(cached)
+    try:
+        cost = Decimal(get_provider(offering.provider.adapter_key).get_pricing(
+            offering.provider_service_code or offering.service.slug, offering.country.code,
+            area_code=area, carrier=carrier,
+        ))
+    except ProviderError as exc:
+        raise ServiceUnavailable(
+            "We couldn't price that area code or carrier right now. Nothing was charged - "
+            "try again, or choose \"Any\".",
+            code="PRICE_UNAVAILABLE",
+        ) from exc
+    cache.set(key, str(cost), OPTION_COST_SECONDS)
+    return cost
+
+
+def quote_with_options(offering: ProviderService, options: dict | None = None):
+    """The quote, priced from the provider's cost with the options on.
+
+    The same pricing rule as any number turns that cost into cedis. Never
+    cheaper than the same number without options, so a staff price on the
+    plain number cannot make the option the cheaper buy.
+    """
+    base = quote_for_offering(offering)
+    if not options:
+        return base
+    priced = copy.copy(offering)
+    priced.cost_amount = _option_cost(offering, options)
+    priced.customer_price = None  # the published price is for the plain number
+    quoted = quote_for_offering(priced, override=None)
+    if quoted.customer_price < base.customer_price:
+        quoted = dataclasses.replace(quoted, customer_price=base.customer_price)
+    return dataclasses.replace(quoted, applied={**quoted.applied, "number_options": options})
+
+
+def purchasable_offering(service_slug: str, country_code: str,
+                         options: dict | None = None) -> ProviderService:
     """The offering to buy from, checked just before any money moves.
 
     Each candidate must pass two checks: our prepaid balance at its provider
@@ -313,7 +467,7 @@ def purchasable_offering(service_slug: str, country_code: str) -> ProviderServic
     """
     from apps.funding import services as funding
 
-    candidates = candidate_offerings(service_slug, country_code)
+    candidates = candidate_offerings(service_slug, country_code, options)
     blocked: list[tuple[ProviderService, funding.FundingCheck]] = []
     last_error: ServiceUnavailable | None = None
     ceiling = None
@@ -322,8 +476,8 @@ def purchasable_offering(service_slug: str, country_code: str) -> ProviderServic
         if index:
             try:
                 if ceiling is None:
-                    ceiling = quote_for_offering(candidates[0]).customer_price
-                if quote_for_offering(offering).customer_price > ceiling:
+                    ceiling = quote_with_options(candidates[0], options).customer_price
+                if quote_with_options(offering, options).customer_price > ceiling:
                     continue
             except (ServiceUnavailable, ProviderError, ValueError):
                 continue
@@ -383,17 +537,22 @@ def confirm_live_availability(offering: ProviderService) -> None:
         )
 
 
-def quote(service_slug: str, country_code: str) -> dict:
+def quote(service_slug: str, country_code: str, options: dict | None = None) -> dict:
     from apps.catalog.marketplace import availability
 
-    offering = resolve_offering(service_slug, country_code)
-    priced = quote_for_offering(offering)
+    offering = resolve_offering(service_slug, country_code, options)
+    check_number_options(offering, options or {})
+    priced = quote_with_options(offering, options)
     return {
         "service": offering.service.slug,
         "service_name": offering.service.name,
         "country": offering.country.code,
         "country_name": offering.country.name,
         "price": str(priced.customer_price),
+        # What the same number costs with "Any", so the screen can show the extra.
+        "price_without_options": str(
+            quote_for_offering(offering).customer_price if options else priced.customer_price),
+        "number_options": options or {},
         "currency": priced.currency,
         "supports_sms": offering.supports_sms,
         "supports_voice": offering.supports_voice,
@@ -409,7 +568,7 @@ def quote(service_slug: str, country_code: str) -> dict:
 
 
 def create_order(*, user, service_slug: str, country_code: str, idempotency_key: str,
-                 request=None) -> Order:
+                 request=None, options: dict | None = None) -> Order:
     """Buy a verification number.
 
     Money moves in one transaction; the provider is called afterwards by the
@@ -426,10 +585,23 @@ def create_order(*, user, service_slug: str, country_code: str, idempotency_key:
     # request: which offering, whether our provider balance covers it, whether
     # it is in stock right now, and what it costs. The client sends a service
     # slug and a country code, nothing else.
-    offering = purchasable_offering(service_slug, country_code)
-    priced = quote_for_offering(offering)
-    return _place_order(user=user, offering=offering, priced=priced,
-                        idempotency_key=idempotency_key, request=request)
+    offering = purchasable_offering(service_slug, country_code, options)
+    check_number_options(offering, options or {})
+    priced = quote_with_options(offering, options)
+    if not options:
+        return _place_order(user=user, offering=offering, priced=priced,
+                            idempotency_key=idempotency_key, request=request)
+    provider = get_provider(offering.provider.adapter_key)
+    try:
+        states = {row["code"]: row["state"] for row in provider.area_codes()}
+    except (ProviderError, ServiceUnavailable):
+        states = {}
+    choice = describe_number_options(options, provider.CARRIERS, states)
+    return _place_order(
+        user=user, offering=offering, priced=priced, idempotency_key=idempotency_key,
+        request=request, metadata={"number_options": options, "number_choice": choice},
+        created_detail=f"{offering.service.name} - {offering.country.name} ({choice})",
+    )
 
 
 def _place_order(*, user, offering, priced, idempotency_key: str, request=None,
@@ -780,6 +952,7 @@ def fulfil_order(order: Order) -> Order:
 
     reuse_of = (order.metadata or {}).get("reuse_of_provider_order_id", "")
     reactivate_of = (order.metadata or {}).get("reactivate_of_provider_order_id", "")
+    options = (order.metadata or {}).get("number_options") or {}
 
     if not (order.provider.is_enabled and order.provider.resale_authorized):
         # Checked again here, not only when the order was priced: a provider can
@@ -806,6 +979,7 @@ def fulfil_order(order: Order) -> Order:
                 order.country.code,
                 # Deterministic, so a retried task cannot reserve two numbers.
                 idempotency_key=f"vgh:{order.id}",
+                **options,
             )
     except (ProviderError, ServiceUnavailable) as exc:
         logger.warning(
@@ -823,6 +997,14 @@ def fulfil_order(order: Order) -> Order:
         staff_detail = (f"{order.provider.name} answered {provider_code}." if provider_code
                         else f"The call to {order.provider.name} failed "
                              f"({exc.__class__.__name__}).")
+        if provider_code.lower() == "unavailable" and options:
+            # Only that area code or carrier is short: the plain number may be
+            # in stock, so nothing is marked out of stock.
+            return fail_order(order, reason=(
+                f"No {order.service.name} number with that area code or carrier was "
+                "available just then. Your money is back in your wallet - try another "
+                "area code or carrier, or choose \"Any\"."
+            ), staff_detail=staff_detail)
         if provider_code.lower() == "unavailable":
             # Refused for stock although the inventory check said yes. Believe
             # the refusal, so the next customer is turned away before paying.
@@ -880,6 +1062,7 @@ def fulfil_order(order: Order) -> Order:
                 order.provider_service_code or order.service.slug,
                 order.country.code,
                 idempotency_key=f"vgh:{order.id}:redraw:{redraws}",
+                **options,
             )
         except (ProviderError, ServiceUnavailable):
             return fail_order(order, reason="The provider could not supply a number.")

@@ -180,6 +180,8 @@ class RateLimitedProvider(VerificationProvider):
         self.supports_reactivation = inner.supports_reactivation
         self.supports_account_funding = inner.supports_account_funding
         self.supports_rentals = inner.supports_rentals
+        self.supports_number_options = inner.supports_number_options
+        self.CARRIERS = inner.CARRIERS
         self._limiter = ProviderRateLimiter(
             inner.key, settings.VERIFYGH["PROVIDER_RATE_LIMIT_PER_MINUTE"]
         )
@@ -220,14 +222,20 @@ class RateLimitedProvider(VerificationProvider):
     def get_countries(self):
         return self._call("get_countries")
 
-    def get_pricing(self, service_code: str, country_code: str):
-        return self._call("get_pricing", service_code, country_code)
+    def get_pricing(self, service_code: str, country_code: str, **options):
+        return self._call("get_pricing", service_code, country_code, **options)
+
+    def area_codes(self):
+        return self._call("area_codes")
 
     def get_availability(self, service_code: str, country_code: str):
         return self._call("get_availability", service_code, country_code)
 
-    def create_order(self, service_code: str, country_code: str, idempotency_key: str):
-        return self._call("create_order", service_code, country_code, idempotency_key)
+    def create_order(self, service_code: str, country_code: str, idempotency_key: str,
+                     **options):
+        # Options (area code, carrier) only ever reach adapters that support them.
+        return self._call("create_order", service_code, country_code, idempotency_key,
+                          **options)
 
     def get_order_status(self, provider_order_id: str):
         return self._call("get_order_status", provider_order_id)

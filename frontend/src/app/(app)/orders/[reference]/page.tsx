@@ -415,6 +415,9 @@ export default function OrderDetailPage() {
                   value: <span className="tabular">{cedis(order.price)}</span>,
                   emphasis: true,
                 },
+                ...(order.number_choice
+                  ? [{ label: "Your choice", value: order.number_choice }]
+                  : []),
                 { label: "Placed", value: formatDateTime(order.created_at) },
                 ...(order.completed_at
                   ? [{ label: "Closed", value: formatDateTime(order.completed_at) }]

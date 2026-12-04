@@ -311,6 +311,8 @@ export type Order = OrderSummary & {
   reactivate_price?: string | null;
   /** Set on a reuse: the reference of the order whose number it reused. */
   reuse_of: string | null;
+  /** The state / area code and carrier chosen at purchase; "" for Any. */
+  number_choice?: string;
   events: OrderEvent[];
   refund: {
     reference: string;
@@ -349,6 +351,15 @@ export type Quote = {
   offering_id: string;
   wallet_balance: string;
   sufficient_balance: boolean;
+  /** The same number with "Any" state and carrier. */
+  price_without_options?: string;
+};
+
+/** Area codes (with their state) and carriers a customer may choose. */
+export type NumberOptions = {
+  available: boolean;
+  area_codes: { code: string; state: string }[];
+  carriers: { code: string; name: string }[];
 };
 
 /* -------------------------------------------------------------------------

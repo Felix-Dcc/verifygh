@@ -8,6 +8,7 @@ import useSWR, { mutate as globalMutate } from "swr";
 import { useAuth } from "@/components/auth-provider";
 import { useSiteStatus } from "@/components/maintenance";
 import { AvailabilityLabel, TemporarilyUnavailableBadge } from "@/components/marketplace/availability";
+import { ANY_NUMBER, NumberOptionsPicker, type NumberChoice } from "@/components/marketplace/number-options";
 import { CountryFlag } from "@/components/country-flag";
 import { ServiceLogo } from "@/components/service-logo";
 import { Dialog } from "@/components/ui/dialog";
@@ -23,7 +24,7 @@ import {
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api, newIdempotencyKey } from "@/lib/api";
 import { cedis } from "@/lib/format";
-import type { MarketServiceDetail, Order, Quote } from "@/lib/types";
+import type { MarketServiceDetail, NumberOptions, Order, Quote } from "@/lib/types";
 
 /**
  * The purchase screen: pick a country, see the price, your balance and what is
@@ -58,6 +59,10 @@ export function BuyDialog({
   );
 
   const [country, setCountry] = React.useState(initialCountry);
+  const [choice, setChoice] = React.useState<NumberChoice>(ANY_NUMBER);
+  // The choice as the API takes it; also what re-prices the quote.
+  const areaCodes = choice.areaCodes.join(",");
+  const carriers = choice.carriers.join(",");
   const [rawQuote, setQuote] = React.useState<Quote | null>(null);
   const [rawQuoteError, setQuoteError] = React.useState("");
   const [fetchingQuote, setLoadingQuote] = React.useState(false);
@@ -73,9 +78,19 @@ export function BuyDialog({
     if (open) {
       idempotencyKey.current = newIdempotencyKey();
       setCountry(initialCountry);
+      setChoice(ANY_NUMBER);
       setBlocker(null);
     }
   }, [open, initialCountry]);
+
+  // Which area codes and carriers this service can be bought with, if any.
+  const { data: numberOptions } = useSWR<NumberOptions>(
+    open && serviceSlug && user ? ["/orders/number-options/", { service: serviceSlug, country }] : null,
+  );
+  const canChoose = Boolean(numberOptions?.available);
+  React.useEffect(() => {
+    if (numberOptions && !numberOptions.available) setChoice(ANY_NUMBER);
+  }, [numberOptions]);
 
   const option = detail?.countries.find((entry) => entry.code === country);
   // Staff have paused buying: say so before the customer taps Buy.
@@ -113,9 +128,18 @@ export function BuyDialog({
     setQuoteError("");
     setLoadingQuote(true);
     let cancelled = false;
+    // A short pause, so tapping through area codes asks for one price, not ten.
+    const wait = areaCodes || carriers ? 350 : 0;
     (async () => {
       try {
-        const result = await api.get<Quote>("/orders/quote/", { service: serviceSlug, country });
+        if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+        if (cancelled) return;
+        const result = await api.get<Quote>("/orders/quote/", {
+          service: serviceSlug,
+          country,
+          ...(areaCodes ? { area_codes: areaCodes } : {}),
+          ...(carriers ? { carriers } : {}),
+        });
         if (!cancelled) setQuote(result);
       } catch (error) {
         if (!cancelled) {
@@ -130,7 +154,7 @@ export function BuyDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, serviceSlug, country, user, quoteAttempt]);
+  }, [open, serviceSlug, country, user, quoteAttempt, areaCodes, carriers]);
 
   async function confirm() {
     if (!serviceSlug) return;
@@ -139,7 +163,12 @@ export function BuyDialog({
     try {
       const order = await api.post<Order>(
         "/orders/",
-        { service: serviceSlug, country },
+        {
+          service: serviceSlug,
+          country,
+          ...(areaCodes ? { area_codes: areaCodes } : {}),
+          ...(carriers ? { carriers } : {}),
+        },
         { idempotencyKey: idempotencyKey.current },
       );
       await globalMutate((key) => {
@@ -172,6 +201,10 @@ export function BuyDialog({
   const pesewas = (amount: string) => Math.round(Number.parseFloat(amount) * 100);
   const after = quote ? (pesewas(quote.wallet_balance) - pesewas(quote.price)) / 100 : null;
   const choosing = (detail?.countries.length ?? 0) > 1;
+  const extra =
+    quote?.price_without_options && quote.price
+      ? (pesewas(quote.price) - pesewas(quote.price_without_options)) / 100
+      : null;
 
   return (
     <Dialog
@@ -266,6 +299,22 @@ export function BuyDialog({
                 })}
               </div>
             </fieldset>
+          ) : null}
+
+          {user && canChoose && numberOptions && purchasable ? (
+            <NumberOptionsPicker
+              options={numberOptions}
+              value={choice}
+              onChange={(next) => {
+                setChoice(next);
+                // A new choice is a new purchase: a fresh key, so it is not
+                // mistaken for a retry of the earlier one.
+                idempotencyKey.current = newIdempotencyKey();
+                setBlocker(null);
+              }}
+              extra={loadingQuote ? null : extra}
+              disabled={submitting}
+            />
           ) : null}
 
           <div className="rounded-lg border border-line px-4">

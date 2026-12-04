@@ -195,6 +195,13 @@ class TextVerifiedProvider(VerificationProvider):
     PATH_RENTAL_REFUND = "/api/pub/v2/reservations/rental/nonrenewable/{id}/refund"
     PATH_RENTAL_EXTEND = "/api/pub/v2/reservations/rentals/extensions"
     PATH_SALE = "/api/pub/v2/sales/{id}"
+    PATH_AREA_CODES = "/api/pub/v2/area-codes"
+
+    #: A customer may ask for an area code and/or a carrier. The carrier codes
+    #: are the documented `carrierSelectOption` values, named as TextVerified's
+    #: own app names them (AT&T, T-Mobile, Verizon).
+    supports_number_options = True
+    CARRIERS = {"att": "AT&T", "tmo": "T-Mobile", "vz": "Verizon"}
 
     #: Request shape used throughout: SMS verifications on mobile numbers.
     CAPABILITY = "sms"
@@ -503,14 +510,35 @@ class TextVerifiedProvider(VerificationProvider):
         """
         return [ProviderCountryDTO(code="US", name="United States", dial_code="+1")]
 
-    def get_pricing(self, service_code: str, country_code: str) -> Decimal:
+    def area_codes(self) -> list[dict]:
+        """`GET /area-codes`: [{"code": "201", "state": "New Jersey"}, ...], cached a day."""
+        cached = cache.get("textverified:area_codes")
+        if cached:
+            return cached
+        self._require_configured("area codes")
+        payload = self._request("GET", self._url(self.PATH_AREA_CODES))
+        codes = sorted(
+            ({"code": str(row.get("areaCode") or ""), "state": str(row.get("state") or "")}
+             for row in (payload if isinstance(payload, list) else [])
+             if re.fullmatch(r"\d{3}", str(row.get("areaCode") or ""))),
+            key=lambda row: row["code"],
+        )
+        if codes:
+            cache.set("textverified:area_codes", codes, 24 * 3600)
+        return codes
+
+    def get_pricing(self, service_code: str, country_code: str, *,
+                    area_code: bool = False, carrier: bool = False) -> Decimal:
+        """Their price; asking for an area code or a carrier costs more, by
+        service (seen 4 Dec 2026: Facebook $0.75, $0.85 with a carrier, $1.20
+        with an area code), so it is always asked for, never added up here."""
         self._require_configured("pricing")
         payload = self._request(
             "POST", self._url(self.PATH_PRICING),
             json_body={
                 "serviceName": service_code,
-                "areaCode": False,
-                "carrier": False,
+                "areaCode": bool(area_code),
+                "carrier": bool(carrier),
                 "numberType": self.NUMBER_TYPE,
                 "capability": self.CAPABILITY,
             },
@@ -536,8 +564,9 @@ class TextVerifiedProvider(VerificationProvider):
 
     # -- orders ----------------------------------------------------------
 
-    def create_order(self, service_code: str, country_code: str,
-                     idempotency_key: str) -> ProviderOrderDTO:
+    def create_order(self, service_code: str, country_code: str, idempotency_key: str,
+                     *, area_codes: list[str] | None = None,
+                     carriers: list[str] | None = None) -> ProviderOrderDTO:
         """Reserve a number.
 
         The price is fetched first and sent as `maxPrice`, with a small
@@ -547,7 +576,8 @@ class TextVerifiedProvider(VerificationProvider):
         order, which refunds the customer.
         """
         self._require_configured("creating an order")
-        price = self.get_pricing(service_code, country_code)
+        price = self.get_pricing(service_code, country_code,
+                                 area_code=bool(area_codes), carrier=bool(carriers))
         tolerance = _decimal(
             settings.VERIFYGH.get("PROVIDER_PRICE_TOLERANCE", "1.05"), Decimal("1.05")
         )
@@ -560,6 +590,10 @@ class TextVerifiedProvider(VerificationProvider):
             "capability": self.CAPABILITY,
             "maxPrice": float(max_price),
         }
+        if area_codes:
+            body["areaCodeSelectOption"] = list(area_codes)
+        if carriers:
+            body["carrierSelectOption"] = list(carriers)
         for attempt in (1, 2):
             # Forwarded so a retry after a timeout cannot reserve two numbers.
             # The second attempt needs a key of its own: the first answered

@@ -320,6 +320,10 @@ class VerificationProvider(abc.ABC):
 
     #: Whether the provider documents renting a number for days at a time.
     supports_rentals: bool = False
+    #: The customer may choose an area code and carrier (TextVerified only).
+    supports_number_options: bool = False
+    #: Carrier codes the customer may pick from, by display name.
+    CARRIERS: dict[str, str] = {}
 
     def rental_price(self, service_code: str, days: int) -> Decimal | None:
         """What renting `service_code` for `days` days costs us, or None when

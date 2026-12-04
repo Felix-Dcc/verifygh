@@ -183,10 +183,23 @@ class MockVerificationProvider(VerificationProvider):
                 )
         return offerings
 
-    def get_pricing(self, service_code: str, country_code: str) -> Decimal:
+    #: Area code and carrier, shaped like TextVerified's, so the buy screen's
+    #: picker can be tried locally. The extra cost mimics theirs.
+    supports_number_options = True
+    CARRIERS = {"att": "AT&T", "tmo": "T-Mobile", "vz": "Verizon"}
+
+    def area_codes(self) -> list[dict]:
+        return [{"code": "201", "state": "New Jersey"}, {"code": "551", "state": "New Jersey"},
+                {"code": "212", "state": "New York"}, {"code": "718", "state": "New York"},
+                {"code": "213", "state": "California"}, {"code": "415", "state": "California"},
+                {"code": "214", "state": "Texas"}, {"code": "512", "state": "Texas"}]
+
+    def get_pricing(self, service_code: str, country_code: str, *,
+                    area_code: bool = False, carrier: bool = False) -> Decimal:
         for offering in self.get_services():
             if offering.code == service_code and offering.country_code == country_code:
-                return offering.cost
+                cost = offering.cost * (Decimal("1.6") if area_code else 1)
+                return cost + (Decimal("0.10") if carrier else 0)
         raise ProviderError("That service is not offered for this country.")
 
     def get_availability(self, service_code: str, country_code: str) -> AvailabilityDTO:
@@ -200,7 +213,7 @@ class MockVerificationProvider(VerificationProvider):
     # -- orders ----------------------------------------------------------
 
     def create_order(
-        self, service_code: str, country_code: str, idempotency_key: str
+        self, service_code: str, country_code: str, idempotency_key: str, **options
     ) -> ProviderOrderDTO:
         # Honour the idempotency key the way a real provider would: the same key
         # returns the same reservation instead of booking a second number.

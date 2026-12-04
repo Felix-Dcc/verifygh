@@ -79,6 +79,8 @@ class OrderDetailSerializer(OrderListSerializer):
     reactivate_price = serializers.SerializerMethodField()
     reuse_price = serializers.SerializerMethodField()
     reuse_of = serializers.SerializerMethodField()
+    #: The state / area code and carrier the customer chose, e.g. "New Jersey 201, AT&T".
+    number_choice = serializers.SerializerMethodField()
 
     class Meta(OrderListSerializer.Meta):
         # provider_cost, provider_currency and exchange_rate stay on the order
@@ -107,6 +109,7 @@ class OrderDetailSerializer(OrderListSerializer):
             "reactivate_price",
             "reuse_price",
             "reuse_of",
+            "number_choice",
         ]
         read_only_fields = fields
 
@@ -150,6 +153,9 @@ class OrderDetailSerializer(OrderListSerializer):
 
     def get_reuse_of(self, obj: Order) -> str | None:
         return (obj.metadata or {}).get("reuse_of")
+
+    def get_number_choice(self, obj: Order) -> str:
+        return (obj.metadata or {}).get("number_choice", "")
 
     def get_can_report(self, obj: Order) -> bool:
         from apps.numbers.services import can_report
@@ -221,6 +227,9 @@ class CreateOrderSerializer(serializers.Serializer):
     service = serializers.SlugField(max_length=64)
     country = serializers.CharField(max_length=2)
     idempotency_key = serializers.CharField(max_length=128, required=False, allow_blank=True)
+    #: Optional, comma-separated: "201,203" and "att,tmo". Empty means any.
+    area_codes = serializers.CharField(max_length=250, required=False, allow_blank=True)
+    carriers = serializers.CharField(max_length=40, required=False, allow_blank=True)
 
     def validate_country(self, value: str) -> str:
         return value.upper()
@@ -229,6 +238,8 @@ class CreateOrderSerializer(serializers.Serializer):
 class QuoteSerializer(serializers.Serializer):
     service = serializers.SlugField(max_length=64)
     country = serializers.CharField(max_length=2)
+    area_codes = serializers.CharField(max_length=250, required=False, allow_blank=True)
+    carriers = serializers.CharField(max_length=40, required=False, allow_blank=True)
 
     def validate_country(self, value: str) -> str:
         return value.upper()
