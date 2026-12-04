@@ -5,6 +5,7 @@ import * as React from "react";
 import useSWR from "swr";
 
 import { Pagination } from "@/components/admin/pagination";
+import { FailedWebhooks } from "@/components/admin/failed-webhooks";
 import { AdminToolbar, KpiCard, KpiRow, ListCard } from "@/components/admin/ui";
 import { PageHeader } from "@/components/app-shell";
 import { useAuth } from "@/components/auth-provider";
@@ -141,13 +142,7 @@ function HealthTab() {
 
   return (
     <div className="space-y-4">
-      {data.unprocessed_webhooks > 0 ? (
-        <Alert tone="danger" title={`${data.unprocessed_webhooks} webhooks failed to process`}>
-          These events passed signature verification but could not be applied. A customer may have
-          paid without being credited. Check the application logs for
-          <span className="font-mono"> webhook_processing_failed</span>.
-        </Alert>
-      ) : null}
+      {data.unprocessed_webhooks > 0 ? <FailedWebhooks onChange={() => mutate()} /> : null}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ProviderCard
