@@ -101,7 +101,7 @@ export function ReportProblem({ order, onReported }: { order: Order; onReported:
               </p>
             </div>
             <Button
-              variant="secondary"
+              variant="danger"
               size="sm"
               onClick={() => setOpen(true)}
               icon={<AlertIcon className="h-4 w-4" />}

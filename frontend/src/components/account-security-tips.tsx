@@ -10,6 +10,11 @@ const TIPS: Record<string, { title: string; steps: string[] }> = {
   },
 };
 
+/** Whether there are tips for this service (the component renders nothing otherwise). */
+export function hasSecurityTips(slug: string): boolean {
+  return Boolean(TIPS[slug]);
+}
+
 export function AccountSecurityTips({ slug, intro }: { slug: string; intro: string }) {
   const tips = TIPS[slug];
   if (!tips) return null;

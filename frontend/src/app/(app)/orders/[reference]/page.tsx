@@ -6,10 +6,11 @@ import * as React from "react";
 import useSWR, { mutate as globalMutate } from "swr";
 
 import { PageHeader } from "@/components/app-shell";
-import { CheckCircleIcon, ClockIcon, CopyIcon, RefreshIcon } from "@/components/icons";
-import { AccountSecurityTips } from "@/components/account-security-tips";
+import { CheckCircleIcon, RefreshIcon } from "@/components/icons";
+import { AccountSecurityTips, hasSecurityTips } from "@/components/account-security-tips";
 import { BuyDialog } from "@/components/marketplace/buy-dialog";
 import { CountryFlag } from "@/components/country-flag";
+import { NumberCodeHero } from "@/components/orders/number-code-hero";
 import { OrderTimeline } from "@/components/orders/order-timeline";
 import { ReportProblem } from "@/components/orders/report-problem";
 import { ServiceLogo } from "@/components/service-logo";
@@ -24,18 +25,10 @@ import {
   LoadError,
   Skeleton,
   StatusBadge,
-  cn,
 } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api } from "@/lib/api";
-import {
-  cedis,
-  copyToClipboard,
-  countdown,
-  formatDateTime,
-  groupInternational,
-  nationalNumber,
-} from "@/lib/format";
+import { cedis, countdown, formatDateTime } from "@/lib/format";
 import type { Order, OrderLiveStatus } from "@/lib/types";
 
 /** Ended without delivering a code: the moment to offer the same number again. */
@@ -204,6 +197,15 @@ export default function OrderDetailPage() {
   const awaitingCode = !code && ["NUMBER_ASSIGNED", "WAITING_FOR_CODE"].includes(status);
 
   const placedAt = new Date(order.created_at).getTime();
+  // The number's whole life, for the countdown ring.
+  const lifetime = order.expires_at
+    ? Math.max(0, Math.round((new Date(order.expires_at).getTime() - placedAt) / 1000))
+    : 0;
+  const reusable = Boolean(order.can_reuse && order.reusable_until && order.reuse_price);
+  const reactivatable = Boolean(order.can_reactivate && order.reactivate_price);
+  // Anything for the card under the panel: tips, security steps, actions.
+  const hasMore =
+    awaitingCode || (delivered && hasSecurityTips(order.service_slug)) || reusable || reactivatable || order.can_complete || order.can_cancel;
 
   function askToCancel() {
     const ageSeconds = (Date.now() - placedAt) / 1000;
@@ -306,78 +308,78 @@ export default function OrderDetailPage() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
         <div className="space-y-4 lg:col-span-3">
-          <Card className="overflow-hidden">
-            <NumberSection
-              serviceName={order.service_name}
-              phone={phone}
-              dialCode={order.country_dial_code}
-              countryName={order.country_name}
-              status={status}
-              secondsLeft={secondsLeft}
-            />
+          <NumberCodeHero
+            serviceName={order.service_name}
+            phone={phone}
+            dialCode={order.country_dial_code}
+            countryCode={order.country_code}
+            countryName={order.country_name}
+            status={status}
+            secondsLeft={secondsLeft}
+            totalSeconds={lifetime}
+            code={code}
+            allowed={live?.code_display_allowed ?? order.code_display_allowed}
+            message={order.verification_message}
+          />
 
-            <CodeSection
-              code={code}
-              allowed={live?.code_display_allowed ?? order.code_display_allowed}
-              status={status}
-              message={order.verification_message}
-            />
+          {hasMore ? (
+            <Card className="overflow-hidden [&>*:first-child]:border-t-0">
+              {awaitingCode ? (
+                <ServiceTips slug={order.service_slug} name={order.service_name} />
+              ) : null}
 
-            {awaitingCode ? (
-              <ServiceTips slug={order.service_slug} name={order.service_name} />
-            ) : null}
+              {delivered ? (
+                <AccountSecurityTips
+                  slug={order.service_slug}
+                  intro="This number is temporary. Once your account is set up, do these now so you can always get back in without an SMS to this number."
+                />
+              ) : null}
 
-            {delivered ? (
-              <AccountSecurityTips
-                slug={order.service_slug}
-                intro="This number is temporary. Once your account is set up, do these now so you can always get back in without an SMS to this number."
-              />
-            ) : null}
+              {order.can_reuse && order.reusable_until && order.reuse_price ? (
+                <ReuseSection
+                  reference={order.reference}
+                  until={order.reusable_until}
+                  price={order.reuse_price}
+                  onClosed={() => mutate()}
+                />
+              ) : order.can_reactivate && order.reactivate_price ? (
+                <ReactivateSection reference={order.reference} price={order.reactivate_price} />
+              ) : null}
 
-            {order.can_reuse && order.reusable_until && order.reuse_price ? (
-              <ReuseSection
-                reference={order.reference}
-                until={order.reusable_until}
-                price={order.reuse_price}
-                onClosed={() => mutate()}
-              />
-            ) : order.can_reactivate && order.reactivate_price ? (
-              <ReactivateSection reference={order.reference} price={order.reactivate_price} />
-            ) : null}
-
-            {order.can_complete || order.can_cancel ? (
-              <div className="border-t border-line px-5 py-4 sm:px-6">
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  {order.can_complete ? (
-                    <Button
-                      variant="secondary"
-                      loading={completing}
-                      onClick={onComplete}
-                      icon={<CheckCircleIcon className="h-4 w-4" />}
-                      className="w-full sm:w-auto"
-                    >
-                      Mark as complete
-                    </Button>
-                  ) : null}
-                  {order.can_cancel ? (
-                    <Button
-                      variant="secondary"
-                      onClick={askToCancel}
-                      disabled={cancelling}
-                      className="w-full sm:w-auto"
-                    >
-                      Cancel and refund
-                    </Button>
-                  ) : null}
+              {order.can_complete || order.can_cancel ? (
+                <div className="border-t border-line px-5 py-4 sm:px-6">
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    {order.can_complete ? (
+                      <Button
+                        variant="secondary"
+                        loading={completing}
+                        onClick={onComplete}
+                        icon={<CheckCircleIcon className="h-4 w-4" />}
+                        className="w-full sm:w-auto"
+                      >
+                        Mark as complete
+                      </Button>
+                    ) : null}
+                    {order.can_cancel ? (
+                      <Button
+                        variant="secondary"
+                        onClick={askToCancel}
+                        disabled={cancelling}
+                        className="w-full sm:w-auto"
+                      >
+                        Cancel and refund
+                      </Button>
+                    ) : null}
+                  </div>
+                  <p className="mt-2.5 text-caption text-ink-muted">
+                    {order.can_complete
+                      ? "Marking complete closes the order. The number stops being useful once it expires either way."
+                      : "You can cancel until a code arrives, and get the full amount back. After that, the service has been delivered."}
+                  </p>
                 </div>
-                <p className="mt-2.5 text-caption text-ink-muted">
-                  {order.can_complete
-                    ? "Marking complete closes the order. The number stops being useful once it expires either way."
-                    : "You can cancel until a code arrives, and get the full amount back. After that, the service has been delivered."}
-                </p>
-              </div>
-            ) : null}
-          </Card>
+              ) : null}
+            </Card>
+          ) : null}
 
           <ReportProblem order={order} onReported={() => mutate()} />
 
@@ -470,193 +472,6 @@ export default function OrderDetailPage() {
 }
 
 /* ------------------------------------------------------------------ */
-
-/**
- * The number, big enough to read off one screen and type on another, with the
- * time it has left. The copy button gives the national digits.
- */
-function NumberSection({
-  serviceName,
-  phone,
-  dialCode,
-  countryName,
-  status,
-  secondsLeft,
-}: {
-  serviceName: string;
-  phone: string;
-  dialCode: string;
-  countryName: string;
-  status: string;
-  secondsLeft: number;
-}) {
-  const toast = useToast();
-  const [copied, setCopied] = React.useState(false);
-
-  // Tick the countdown locally between polls so it moves every second rather
-  // than jumping in five-second steps.
-  const [remaining, setRemaining] = React.useState(secondsLeft);
-  React.useEffect(() => setRemaining(secondsLeft), [secondsLeft]);
-  React.useEffect(() => {
-    if (remaining <= 0) return;
-    const timer = window.setInterval(() => setRemaining((value) => Math.max(0, value - 1)), 1000);
-    return () => window.clearInterval(timer);
-  }, [remaining]);
-
-  async function copy() {
-    if (!phone) return;
-    // The national digits, as providers copy them: sign-up forms take the
-    // country from their own picker and reject a pasted "+1".
-    const ok = await copyToClipboard(nationalNumber(phone, dialCode) || phone);
-    if (ok) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } else {
-      toast.error("Could not copy", "Select the number and copy it manually.");
-    }
-  }
-
-  const running = remaining > 0 && ["NUMBER_ASSIGNED", "WAITING_FOR_CODE"].includes(status);
-  const urgent = running && remaining < 120;
-  const dial = dialCode.startsWith("+") ? dialCode : `+${dialCode}`;
-
-  return (
-    <div className="p-5 sm:p-6">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-label text-ink-muted">Your {serviceName} number</p>
-        {running ? (
-          <span
-            role="timer"
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-caption",
-              urgent ? "bg-warn-50 text-warn-700" : "bg-sunken text-ink-soft",
-            )}
-          >
-            <ClockIcon className="h-3.5 w-3.5" />
-            <span>
-              <span className="tabular font-semibold">{countdown(remaining)}</span>
-              {urgent ? " - expires soon" : " left"}
-            </span>
-          </span>
-        ) : null}
-      </div>
-
-      {phone ? (
-        <>
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-3">
-            <p className="tabular select-all text-display font-semibold text-ink">
-              {groupInternational(phone, dialCode)}
-            </p>
-            <Button
-              size="sm"
-              variant={copied ? "subtle" : "secondary"}
-              onClick={copy}
-              icon={
-                copied ? <CheckCircleIcon className="h-4 w-4" /> : <CopyIcon className="h-4 w-4" />
-              }
-            >
-              {copied ? "Copied" : "Copy number"}
-            </Button>
-          </div>
-          <p className="mt-2 text-caption text-ink-muted">
-            On {serviceName}, choose {countryName} ({dial}) and paste the number. Copy leaves out
-            the {dial}.
-          </p>
-        </>
-      ) : (
-        <Skeleton className="mt-2 h-9 w-64" />
-      )}
-    </div>
-  );
-}
-
-/** Where the code lands - the one thing the customer is here for. */
-function CodeSection({
-  code,
-  allowed,
-  status,
-  message,
-}: {
-  code: string;
-  allowed: boolean;
-  status: string;
-  message: string;
-}) {
-  const toast = useToast();
-  const [copied, setCopied] = React.useState(false);
-
-  async function copy() {
-    const ok = await copyToClipboard(code);
-    if (ok) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } else {
-      toast.error("Could not copy", "Select the code and copy it manually.");
-    }
-  }
-
-  if (!allowed) {
-    return (
-      <div className="border-t border-line p-5 sm:p-6">
-        <p className="text-label text-ink-muted">Verification code</p>
-        <p className="mt-2 text-sm text-ink-muted">
-          Our agreement with this provider does not permit relaying the message contents. The
-          order status above shows when a verification message has been delivered.
-        </p>
-      </div>
-    );
-  }
-
-  if (code) {
-    return (
-      <div className="border-t border-success-200 bg-success-50 p-5 sm:p-6" aria-live="polite">
-        <p className="text-label text-success-700">Verification code</p>
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-3">
-          <p className="code select-all text-figure font-semibold tracking-widest text-success-700">
-            {code}
-          </p>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={copy}
-            icon={
-              copied ? <CheckCircleIcon className="h-4 w-4" /> : <CopyIcon className="h-4 w-4" />
-            }
-          >
-            {copied ? "Copied" : "Copy code"}
-          </Button>
-        </div>
-        {message ? (
-          <p className="mt-3 rounded-lg border border-success-200 bg-surface px-3 py-2 text-caption text-ink-soft">
-            {message}
-          </p>
-        ) : null}
-      </div>
-    );
-  }
-
-  const waiting = ["NUMBER_ASSIGNED", "WAITING_FOR_CODE", "PROCESSING"].includes(status);
-
-  return (
-    <div className="border-t border-line p-5 sm:p-6" aria-live="polite">
-      <p className="text-label text-ink-muted">Verification code</p>
-      {waiting ? (
-        <div className="mt-3 flex items-start gap-3">
-          <span className="relative mt-1.5 flex h-2.5 w-2.5 shrink-0" aria-hidden>
-            <span className="absolute inline-flex h-full w-full animate-pulse-ring rounded-full bg-brand-400" />
-            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-brand-500" />
-          </span>
-          <p className="text-sm text-ink-soft">
-            Waiting for the SMS. The code appears here the moment it arrives - keep this page open,
-            or come back to it from Orders.
-          </p>
-        </div>
-      ) : (
-        <p className="mt-2 text-sm text-ink-muted">No verification code was received.</p>
-      )}
-    </div>
-  );
-}
 
 /**
  * Tips while a code is awaited, like TextVerified's: two that hold for every
