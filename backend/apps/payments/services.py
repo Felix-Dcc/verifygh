@@ -1033,3 +1033,62 @@ def replay_failed_webhook(record: PaymentWebhookEvent) -> bool:
     record.mark_processed()
     logger.info("webhook_replayed", extra={"event_id": record.event_id})
     return True
+
+
+def retry_webhook(record: PaymentWebhookEvent) -> tuple[bool, str]:
+    """An operator's retry of one failed callback: (applied, what happened).
+
+    Unlike the sweep, this also takes callbacks we could not parse when they
+    arrived: a parser fixed since then may read them now. Both live adapters
+    (Moolre, MojoPay) treat a callback as a prompt and ask the provider what
+    actually happened before anything is credited, and the ledger's idempotency
+    key makes crediting the same payment twice impossible - so a retry can only
+    ever apply money the provider confirms and we have not yet credited.
+    """
+    if record.processed:
+        return False, "Already applied."
+    if not record.signature_valid:
+        return False, "Not verified as coming from the provider; never applied."
+
+    if record.event_type != UNPARSED_EVENT_TYPE:
+        if replay_failed_webhook(record):
+            return True, "Applied."
+        record.refresh_from_db(fields=["processing_error"])
+        return False, record.processing_error or "Could not be applied."
+
+    raw = (record.payload or {}).get("raw")
+    if not isinstance(raw, str) or not raw:
+        return False, "The stored callback has no body to read."
+    provider = get_payment_provider(record.provider)
+    try:
+        event = provider.parse_webhook(raw.encode("utf-8"), {})
+    except ProviderError as exc:
+        record.mark_processed(error=f"unparseable: {exc}")
+        return False, f"Still unreadable: {exc}"
+    except Exception as exc:
+        record.mark_processed(error=repr(exc))
+        logger.exception("webhook_retry_parse_failed", extra={"event_id": record.event_id})
+        return False, "Could not be read."
+
+    try:
+        payment = _apply_event(event, record.provider)
+    except Exception as exc:
+        record.mark_processed(error=repr(exc))
+        logger.exception("webhook_retry_failed", extra={"event_id": record.event_id})
+        return False, f"Could not be applied: {exc!r}"[:300]
+
+    update = {"reference": (event.reference or "")[:64]}
+    if payment is not None:
+        update["payment"] = payment
+    PaymentWebhookEvent.objects.filter(pk=record.pk).update(**update)
+    record.mark_processed()
+    logger.info("webhook_retried", extra={"event_id": record.event_id})
+    return True, "Applied."
+
+
+def dismiss_webhook(record: PaymentWebhookEvent, *, admin, note: str) -> None:
+    """Take a callback that moves no money off the failed list, with the reason kept."""
+    PaymentWebhookEvent.objects.filter(pk=record.pk).update(
+        processed=True,
+        processing_error=f"Dismissed by {admin.email}: {note}"[:2000],
+    )

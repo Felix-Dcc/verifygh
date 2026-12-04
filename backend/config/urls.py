@@ -18,6 +18,7 @@ from apps.numbers import admin_api as numbers_admin
 from apps.orders import views as order_views
 from apps.payments import admin_api as manual_admin
 from apps.payments import views as payment_views
+from apps.payments import webhook_admin
 from apps.pricing import admin_api as pricing_admin
 from apps.referrals import admin_api as referral_admin
 from apps.referrals import agent_api as referral_agents
@@ -166,6 +167,14 @@ api_v1 = [
          manual_admin.ManualDepositRejectView.as_view(), name="admin-manual-deposit-reject"),
     path("admin/manual-deposits/<str:reference>/evidence/<uuid:evidence_id>/",
          manual_admin.ManualDepositEvidenceView.as_view(), name="admin-manual-deposit-evidence"),
+    path("admin/webhook-events/", webhook_admin.WebhookEventsView.as_view(),
+         name="admin-webhook-events"),
+    path("admin/webhook-events/retry/", webhook_admin.WebhookEventRetryView.as_view(),
+         name="admin-webhook-events-retry-all"),
+    path("admin/webhook-events/<uuid:pk>/retry/", webhook_admin.WebhookEventRetryView.as_view(),
+         name="admin-webhook-event-retry"),
+    path("admin/webhook-events/<uuid:pk>/dismiss/",
+         webhook_admin.WebhookEventDismissView.as_view(), name="admin-webhook-event-dismiss"),
     path("admin/maintenance/", admin_views.AdminMaintenanceView.as_view(),
          name="admin-maintenance"),
     path("support/chat/", support_views.ChatView.as_view(), name="support-chat"),

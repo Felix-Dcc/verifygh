@@ -136,7 +136,10 @@ export default function AdminOverviewPage() {
       {health && health.unprocessed_webhooks > 0 ? (
         <Alert tone="danger" title={`${health.unprocessed_webhooks} webhooks failed to process`}>
           These are signature-verified events we could not apply. Money may be sitting uncredited
-          - investigate before anything else.
+          - investigate before anything else.{" "}
+          <Link href="/admin/system#failed-webhooks" className="font-medium underline underline-offset-2">
+            Review and retry them
+          </Link>
         </Alert>
       ) : null}
 
