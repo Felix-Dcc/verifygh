@@ -191,6 +191,37 @@ def test_the_amount_comes_from_the_status_endpoint_not_the_callback(moolre, user
     assert get_or_create_wallet(user).balance == Decimal("10.00")
 
 
+def webhook(api, event, hooks, *, secret=SECRET, stamp=None):
+    """A Moolre webhook: X-Moolre-Signature, no data.secret (docs.moolre.com/guides/webhooks)."""
+    import hashlib
+    import hmac
+    import time
+    body = json.dumps({"status": 1, "code": "P01", "message": "x", "data": {
+        "event": event, "event_id": "evt_1", "accountnumber": ACCOUNT, "hooks": hooks}}).encode()
+    stamp = str(int(time.time()) if stamp is None else stamp)
+    v1 = hmac.new(secret.encode(), f"{stamp}.".encode() + body, hashlib.sha256).hexdigest()
+    return api.post(URL, data=body, content_type="application/json",
+                    HTTP_X_MOOLRE_SIGNATURE=f"t={stamp},v1={v1}")
+
+
+def test_a_signed_test_webhook_is_acknowledged(moolre, api):
+    assert webhook(api, "webhook.test", []).status_code == 200
+
+
+def test_a_signed_payment_webhook_credits_after_the_status_check(moolre, user, api):
+    payment = deposit(user)
+    moolre.tx[payment.reference]["txstatus"] = 1
+    hook = {"status": 1, "code": "SS01", "data": {"txstatus": 1, "externalref": payment.reference,
+                                                 "transactionid": "4156"}}
+    assert webhook(api, "payment.succeeded", [hook]).status_code == 200
+    assert get_or_create_wallet(user).balance == Decimal("10.00")
+
+
+@pytest.mark.parametrize("kwargs", [{"secret": "wrong"}, {"stamp": 1000}])
+def test_a_badly_signed_or_stale_webhook_is_refused(moolre, api, kwargs):
+    assert webhook(api, "webhook.test", [], **kwargs).status_code == 401
+
+
 def test_a_wrong_secret_is_refused(moolre, user, api):
     payment = deposit(user)
     moolre.tx[payment.reference]["txstatus"] = 1

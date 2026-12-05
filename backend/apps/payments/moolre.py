@@ -31,9 +31,11 @@ showed as GH₵10.10 in the sandbox); the wallet receives the amount.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import logging
+import time
 from decimal import Decimal, InvalidOperation
 
 import requests
@@ -48,6 +50,7 @@ from apps.payments.base import ChargeDTO, ChargeStatus, PaymentProvider, Webhook
 logger = logging.getLogger("verifygh.payments.moolre")
 
 REQUEST_TIMEOUT = 25
+SIGNATURE_TOLERANCE = 300  # seconds; Moolre's docs say reject a webhook older than 5 minutes
 LIVE_BASE_URL = "https://api.moolre.com"
 
 #: Moolre's numeric channel codes for Ghana mobile money.
@@ -262,6 +265,19 @@ class MoolreProvider(PaymentProvider):
         if not self.callback_secret:
             logger.error("moolre_webhook_no_secret")
             return False
+        signature = headers.get("x-moolre-signature") or ""
+        if signature:
+            # Webhooks (not callbacks): "t=<unix>,v1=<hex HMAC-SHA256 of
+            # '<t>.<raw body>'>" keyed with the same wallet secret; no data.secret.
+            parts = dict(p.strip().split("=", 1) for p in signature.split(",") if "=" in p)
+            stamp, given = parts.get("t", ""), parts.get("v1", "").lower()
+            expected = hmac.new(self.callback_secret.encode(), f"{stamp}.".encode() + raw_body,
+                                hashlib.sha256).hexdigest()
+            ok = (stamp.isdigit() and abs(time.time() - int(stamp)) <= SIGNATURE_TOLERANCE
+                  and bool(given) and hmac.compare_digest(given, expected))
+            if not ok:
+                logger.error("moolre_webhook_bad_signature")
+            return ok
         try:
             data = (json.loads(raw_body.decode("utf-8")) or {}).get("data") or {}
         except (ValueError, UnicodeDecodeError, AttributeError):
@@ -277,13 +293,29 @@ class MoolreProvider(PaymentProvider):
         try:
             payload = json.loads(raw_body.decode("utf-8"))
             data = payload.get("data") or {}
+            claimed = str(payload.get("code") or "")
+            hooks = data.get("hooks")
+            if isinstance(hooks, list):
+                # A webhook: data.hooks holds status replies. webhook.test and
+                # payout/settlement events carry no payment of ours.
+                # shortcut: only the first hook is read; the 1-minute reconcile
+                # settles the rest. Read them all if batched payment webhooks appear.
+                event_name, event_id = str(data.get("event") or ""), str(data.get("event_id") or "")
+                hook = next((h for h in hooks if isinstance(h, dict)), {})
+                data = hook.get("data") or {}
+                if not data.get("externalref"):
+                    return WebhookEventDTO(
+                        event_id=derive("moolre", "webhook", event_id),
+                        event_type=f"webhook.{event_name or 'unknown'}", reference="",
+                        provider_reference="", status=ChargeStatus.PROCESSING, amount=None,
+                        failure_reason="", raw={"event": event_name, "event_id": event_id})
+                claimed = str(hook.get("code") or claimed)
             reference = str(data.get("externalref") or "")
         except (ValueError, UnicodeDecodeError, AttributeError) as exc:
             raise ProviderError("Unreadable webhook payload.") from exc
         if not reference:
             raise ProviderError("The callback carries no external reference.")
 
-        claimed = str(payload.get("code") or "")
         try:
             confirmed = self.fetch_charge(reference)
             status, amount = confirmed.status, confirmed.amount
