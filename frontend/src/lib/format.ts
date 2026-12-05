@@ -113,7 +113,11 @@ export function groupInternational(
 
   if (code && digits.startsWith(code)) {
     const national = digits.slice(code.length);
-    const grouped = national.replace(/(\d{3})(?=\d)/g, "$1 ");
+    // Threes, but never a lone last digit: Ghana "501 234 567", Nigeria and
+    // the UK "803 123 4567".
+    const tail = national.length % 3 === 1 && national.length > 4 ? 4 : 0;
+    const head = national.slice(0, national.length - tail).replace(/(\d{3})(?=\d)/g, "$1 ");
+    const grouped = tail ? `${head} ${national.slice(-tail)}` : head;
     return `+${code} ${grouped}`.trim();
   }
 

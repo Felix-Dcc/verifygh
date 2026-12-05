@@ -6,9 +6,10 @@ import { cn } from "@/components/ui/primitives";
  * Emoji flags are not flags on Windows - Chrome there draws the two regional
  * letters instead, so the marketplace read "us United States". These are drawn
  * for the countries the product actually shows (the US and Canada it sells,
- * Ghana where its customers are); anything else falls back to its code in a
- * quiet chip rather than a guessed drawing. Decorative: the country name is
- * always written next to it, so screen readers skip the flag.
+ * Ghana where its customers are, Nigeria and the UK through 5SIM); anything
+ * else falls back to its code in a quiet chip rather than a guessed drawing.
+ * Decorative: the country name is always written next to it, so screen
+ * readers skip the flag.
  */
 
 const FLAGS: Record<string, React.ReactNode> = {
@@ -44,6 +45,23 @@ const FLAGS: Record<string, React.ReactNode> = {
         fill="#000000"
         d="M12 5.6l.62 1.9h2l-1.62 1.18.62 1.9L12 9.4l-1.62 1.18.62-1.9L9.38 7.5h2z"
       />
+    </>
+  ),
+  NG: (
+    <>
+      <rect width="24" height="16" fill="#FFFFFF" />
+      <rect width="8" height="16" fill="#008751" />
+      <rect x="16" width="8" height="16" fill="#008751" />
+    </>
+  ),
+  // Union Jack, simplified at this size: the red diagonals are not offset.
+  GB: (
+    <>
+      <rect width="24" height="16" fill="#012169" />
+      <path d="M0 0L24 16M24 0L0 16" stroke="#FFFFFF" strokeWidth="3.2" />
+      <path d="M0 0L24 16M24 0L0 16" stroke="#C8102E" strokeWidth="1.1" />
+      <path d="M12 0v16M0 8h24" stroke="#FFFFFF" strokeWidth="5.2" />
+      <path d="M12 0v16M0 8h24" stroke="#C8102E" strokeWidth="3" />
     </>
   ),
 };

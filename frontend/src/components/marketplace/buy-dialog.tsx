@@ -9,6 +9,7 @@ import { useAuth } from "@/components/auth-provider";
 import { useSiteStatus } from "@/components/maintenance";
 import { AvailabilityLabel, TemporarilyUnavailableBadge } from "@/components/marketplace/availability";
 import { ANY_NUMBER, NumberOptionsPicker, type NumberChoice } from "@/components/marketplace/number-options";
+import { CountryPicker } from "@/components/marketplace/country-picker";
 import { CountryFlag } from "@/components/country-flag";
 import { ServiceLogo } from "@/components/service-logo";
 import { Dialog } from "@/components/ui/dialog";
@@ -260,44 +261,31 @@ export function BuyDialog({
           {choosing ? (
             <fieldset>
               <legend className="mb-2 text-label text-ink">Country</legend>
-              <div className="grid grid-cols-2 gap-2" role="radiogroup">
-                {detail.countries.map((entry) => {
-                  const selected = entry.code === country;
+              <CountryPicker
+                // Countries without this service are left out, not listed as "Not offered".
+                countries={detail.countries
+                  .filter((entry) => entry.offered || entry.code === country)
+                  .map((entry) => {
                   const unavailable =
                     !entry.offered || entry.availability === "UNAVAILABLE" || entry.temporarily_unavailable;
-                  return (
-                    <button
-                      key={entry.code}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => setCountry(entry.code)}
-                      className={cn(
-                        "flex min-h-14 flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors",
-                        selected
-                          ? "border-brand-600 bg-brand-50 ring-1 ring-brand-600"
-                          : "border-line hover:border-line-strong hover:bg-sunken",
-                      )}
-                    >
-                      <span className="flex items-center gap-2 text-sm font-medium text-ink">
-                        <CountryFlag code={entry.code} size="sm" />
-                        {entry.name}
-                      </span>
-                      <span className="tabular mt-0.5 text-caption text-ink-muted">
-                        {entry.temporarily_unavailable
-                          ? "Temporarily unavailable"
-                          : entry.stock_error
-                            ? "Couldn't check stock"
-                            : unavailable
-                              ? entry.offered
-                                ? "Out of stock"
-                                : "Not offered"
-                              : cedis(entry.price)}
-                      </span>
-                    </button>
-                  );
+                  return {
+                    code: entry.code,
+                    name: entry.name,
+                    muted: unavailable || entry.stock_error,
+                    note: entry.temporarily_unavailable
+                      ? "Temporarily unavailable"
+                      : entry.stock_error
+                        ? "Couldn't check stock"
+                        : unavailable
+                          ? entry.offered
+                            ? "Out of stock"
+                            : "Not offered"
+                          : cedis(entry.price),
+                  };
                 })}
-              </div>
+                value={country}
+                onChange={setCountry}
+              />
             </fieldset>
           ) : null}
 

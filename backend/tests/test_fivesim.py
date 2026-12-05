@@ -53,16 +53,12 @@ class Fake5Sim:
             return _Response({"ghana": {"iso": {"gh": 1}, "prefix": {"+233": 1},
                                         "text_en": "Ghana"},
                               "usa": {"iso": {"us": 1}, "prefix": {"+1": 1}, "text_en": "USA"}})
+        if path == "/v1/guest/prices" and "product" in (params or {}):
+            # The same list, turned round: product -> country -> operators.
+            ghana = self._country_prices()["ghana"]
+            return _Response({params["product"]: {"ghana": ghana.get(params["product"], {})}})
         if path == "/v1/guest/prices":
-            return _Response({"ghana": {
-                "telegram": {
-                    "virtual34": {"cost": 0.35, "count": 120, "rate": 80},
-                    "virtual21": {"cost": 0.20, "count": 50, "rate": 12},   # cheaper, rarely works
-                    "virtual2": {"cost": 0.30, "count": 0, "rate": 99},     # best, but empty
-                },
-                "vercel": {"virtual34": {"cost": 0.04, "count": 9}},        # not in our shop
-                "twitter": {"virtual4": {"cost": 0.08, "count": 7}},        # our "x"
-            }})
+            return _Response(self._country_prices())
         if path.startswith("/v1/user/buy/activation/"):
             return self.buy
         if path.startswith("/v1/user/check/"):
@@ -72,6 +68,18 @@ class Fake5Sim:
         if path == "/v1/user/profile":
             return _Response({"id": 1, "balance": 12.5, "frozen_balance": 0.35, "rating": 96})
         raise AssertionError(path)
+
+    @staticmethod
+    def _country_prices():
+        return {"ghana": {
+                "telegram": {
+                    "virtual34": {"cost": 0.35, "count": 120, "rate": 80},
+                    "virtual21": {"cost": 0.20, "count": 50, "rate": 12},   # cheaper, rarely works
+                    "virtual2": {"cost": 0.30, "count": 0, "rate": 99},     # best, but empty
+                },
+                "vercel": {"virtual34": {"cost": 0.04, "count": 9}},        # not in our shop
+                "twitter": {"virtual4": {"cost": 0.08, "count": 7}},        # our "x"
+            }}
 
 
 @pytest.fixture
@@ -159,6 +167,13 @@ def test_a_code_is_proven_by_the_message(five):
 def test_statuses_without_a_message_never_read_as_delivered(five, order, state):
     five.check = order
     assert FiveSimProvider().get_order_status("11631253").state == state
+
+
+def test_stock_for_every_country_is_one_call_per_service(five):
+    provider = FiveSimProvider()
+    for _ in range(3):
+        provider.get_availability("telegram", "GH")
+    assert len([c for c in five.calls if c["params"] == {"product": "telegram"}]) == 1
 
 
 def test_cancel_stock_and_balance(five):

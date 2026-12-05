@@ -219,10 +219,29 @@ class FiveSimProvider(VerificationProvider):
             cache.set(key, cached, PRICES_CACHE_SECONDS)
         return cached
 
+    def _product_prices(self, product: str) -> dict:
+        """country -> operator -> {cost, count, rate}, for one product.
+
+        One call answers every country, so a buy screen listing 130 countries
+        checks stock with one request, not 130 (5SIM refuses such bursts).
+        """
+        key = f"fivesim:product:{product}"
+        cached = cache.get(key)
+        if cached is None:
+            payload = self._call("/v1/guest/prices", {"product": product}, keyed=False)
+            if not isinstance(payload, dict) or "error" in payload:
+                raise ProviderError("The verification provider returned an unexpected response.")
+            cached = payload.get(product) or {}
+            cache.set(key, cached, PRICES_CACHE_SECONDS)
+        return cached
+
+    @staticmethod
+    def _product(service_code: str) -> str:
+        return PRODUCTS.get(str(service_code).lower(), str(service_code).lower())
+
     def _pick(self, service_code: str, country_code: str) -> tuple[str, str, Decimal, int] | None:
         country = self._country(country_code)
-        product = PRODUCTS.get(str(service_code).lower(), str(service_code).lower())
-        choice = best_operator(self._prices(country).get(product))
+        choice = best_operator(self._product_prices(self._product(service_code)).get(country))
         return choice and (country, *choice)
 
     def _selling(self) -> list[str]:
@@ -288,12 +307,12 @@ class FiveSimProvider(VerificationProvider):
 
     def create_order(self, service_code: str, country_code: str,
                      idempotency_key: str) -> ProviderOrderDTO:
-        cache.delete(f"fivesim:prices:{self._country(country_code)}")  # live stock, not cached
+        product = self._product(service_code)
+        cache.delete(f"fivesim:product:{product}")  # live stock, not cached
         choice = self._pick(service_code, country_code)
         if not choice:
             raise self._refused("no free phones")
         country, operator, _, _ = choice
-        product = PRODUCTS.get(str(service_code).lower(), str(service_code).lower())
         payload = self._call(f"/v1/user/buy/activation/{country}/{operator}/{product}")
         if not isinstance(payload, dict) or "error" in payload or not payload.get("id"):
             reason = str(payload.get("error") or "") if isinstance(payload, dict) else ""

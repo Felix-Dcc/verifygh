@@ -9,6 +9,7 @@ import useSWRInfinite from "swr/infinite";
 import { AppHero, HeroStat } from "@/components/app-hero";
 import { useAuth } from "@/components/auth-provider";
 import { CountryFlag } from "@/components/country-flag";
+import { CountryPicker } from "@/components/marketplace/country-picker";
 import { ChevronRightIcon, ClockIcon, SearchIcon, StarIcon } from "@/components/icons";
 import { PhoneMessageArt, SearchArt } from "@/components/illustrations";
 import { AvailabilityLabel, TemporarilyUnavailableBadge } from "@/components/marketplace/availability";
@@ -217,8 +218,8 @@ export function Marketplace() {
           />
         }
       >
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
-          <label className="relative block flex-1">
+        <div className="mt-6 flex flex-col gap-4">
+          <label className="relative block">
             <span className="sr-only">Search services</span>
             <SearchIcon className="pointer-events-none absolute left-4 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-white/70" />
             <input
@@ -368,28 +369,11 @@ function CountrySwitch({
   onChange: (code: string) => void;
 }) {
   if (countries.length < 2) return null;
-  // Lives on the navy panel: glass behind, the chosen country in white.
+  // On the navy panel, under the search.
   return (
-    <div className="inline-flex rounded-full border border-white/15 bg-white/10 p-1" role="radiogroup" aria-label="Country">
-      {countries.map((country) => {
-        const active = value === country.code;
-        return (
-          <button
-            key={country.code}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            onClick={() => onChange(country.code)}
-            className={cn(
-              "flex h-10 items-center gap-2 rounded-full px-3.5 text-sm font-semibold transition-colors",
-              active ? "bg-white text-navy" : "text-white/75 hover:text-white",
-            )}
-          >
-            <CountryFlag code={country.code} size="sm" />
-            {country.name}
-          </button>
-        );
-      })}
+    <div className="min-w-0">
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/60">Number from</p>
+      <CountryPicker tone="dark" countries={countries} value={value} onChange={onChange} />
     </div>
   );
 }
