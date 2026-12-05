@@ -145,3 +145,18 @@ def test_no_number_with_that_area_code_refunds_without_marking_out_of_stock(
     assert "area code or carrier" in order.failure_reason
     assert refused == []
     assert get_or_create_wallet(buyer).balance == Decimal("200.00")
+
+
+def test_states_and_carriers_are_only_for_us_numbers(tv_options, tv_catalog, buyer, auth):
+    from apps.catalog.models import Country
+    from apps.common.errors import ValidationFailed
+    from apps.orders.services import check_number_options
+
+    authorise(tv_catalog)
+    data = auth(buyer).get(OPTIONS, {"service": "tiktok", "country": "GB"}).data
+    assert data == {"available": False, "area_codes": [], "carriers": []}
+
+    offering = ProviderService.objects.get(provider=tv_catalog, provider_service_code="tiktok")
+    offering.country = Country(code="GB", name="United Kingdom")
+    with pytest.raises(ValidationFailed):
+        check_number_options(offering, {"area_codes": ["201"], "carriers": []})

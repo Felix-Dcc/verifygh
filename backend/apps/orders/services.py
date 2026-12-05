@@ -361,6 +361,8 @@ def check_number_options(offering: ProviderService, options: dict) -> None:
     """Refuse an area code or carrier the provider does not offer."""
     if not options:
         return
+    if offering.country.code.upper() not in NUMBER_OPTION_COUNTRIES:
+        raise ValidationFailed("A state, area code or carrier can only be chosen for US numbers.")
     provider = get_provider(offering.provider.adapter_key)
     unknown = set(options.get("carriers", [])) - set(provider.CARRIERS)
     if unknown:
@@ -392,8 +394,15 @@ def describe_number_options(options: dict, carriers: dict | None = None,
     return ", ".join(parts)
 
 
+#: Area codes (with their states) and carriers are US numbering. A UK or
+#: Ghana number is never offered US states, whatever its provider supports.
+NUMBER_OPTION_COUNTRIES = {"US"}
+
+
 def number_options(service_slug: str, country_code: str) -> dict:
     """What the buy screen may offer: area codes and carriers, when the provider takes them."""
+    if str(country_code).upper() not in NUMBER_OPTION_COUNTRIES:
+        return {"available": False, "area_codes": [], "carriers": []}
     try:
         offerings = candidate_offerings(service_slug, country_code, {"any": True})
     except (ServiceUnavailable, NotFound, ValidationFailed):
