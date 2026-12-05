@@ -21,9 +21,7 @@ from django.core.cache import cache
 from apps.common.errors import ServiceUnavailable
 from apps.verification.base import VerificationProvider
 from apps.verification.mock import MockVerificationProvider
-from apps.verification.numberotp import NumberOTPProvider
 from apps.verification.onlinesim import OnlineSimProvider
-from apps.verification.smspool import SMSPoolProvider
 from apps.verification.textverified import TextVerifiedProvider
 
 logger = logging.getLogger("verifygh.provider")
@@ -42,12 +40,8 @@ _REGISTRY: dict[str, type[VerificationProvider]] = {
     MockVerificationProvider.key: MockVerificationProvider,
     TextVerifiedProvider.key: TextVerifiedProvider,
     OnlineSimProvider.key: OnlineSimProvider,
-    # Second supplier (23 Nov 2026). Its terms allow resale from 30 Nov 2026;
-    # its row stays unauthorised until staff record that (smspool.py).
-    SMSPoolProvider.key: SMSPoolProvider,
-    # Third supplier (23 Nov 2026), under its published Reseller Agreement;
-    # unauthorised until staff record it (numberotp.py).
-    NumberOTPProvider.key: NumberOTPProvider,
+    # SMSPool and NumberOTP were built 23 Nov 2026 and removed 5 Dec 2026
+    # (catalog migration 0014) without ever selling a number.
 }
 
 

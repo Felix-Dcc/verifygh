@@ -1065,9 +1065,9 @@ def test_an_unauthorised_supplier_is_not_on_the_funding_page():
     # Synced for price comparison only: no balance to read, nothing to fund.
     from apps.funding.services import _funded_providers
 
-    Provider.objects.update_or_create(adapter_key="smspool", defaults={
-        "name": "Smspool", "is_enabled": True, "resale_authorized": False})
-    assert not _funded_providers().filter(adapter_key="smspool").exists()
+    Provider.objects.update_or_create(adapter_key="onlinesim", defaults={
+        "name": "OnlineSim", "is_enabled": True, "resale_authorized": False})
+    assert not _funded_providers().filter(adapter_key="onlinesim").exists()
 
-    Provider.objects.filter(adapter_key="smspool").update(resale_authorized=True)
-    assert _funded_providers().filter(adapter_key="smspool").exists()
+    Provider.objects.filter(adapter_key="onlinesim").update(resale_authorized=True)
+    assert _funded_providers().filter(adapter_key="onlinesim").exists()

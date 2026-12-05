@@ -194,8 +194,7 @@ def test_sync_refreshes_cost_and_availability(catalog):
 def test_the_registered_adapters():
     # Registered is not permission to sell: see test_textverified_primary.py for
     # the resale-authorisation gate every provider must also pass.
-    assert set(available_adapters()) == {
-        "mock", "textverified", "onlinesim", "smspool", "numberotp"}
+    assert set(available_adapters()) == {"mock", "textverified", "onlinesim"}
 
 
 def test_the_mock_provider_satisfies_the_full_interface():
@@ -297,3 +296,31 @@ def test_the_interface_cannot_be_partially_implemented():
 
     with pytest.raises(TypeError):
         Incomplete()
+
+
+def test_removing_smspool_and_numberotp_deletes_only_rows_without_history(catalog, user):
+    # catalog migration 0014: no history -> deleted with its price list;
+    # any order -> kept, switched off.
+    import importlib
+
+    from django.apps import apps as django_apps
+
+    from apps.catalog.models import Provider
+    from apps.orders.models import Order
+
+    remove = importlib.import_module(
+        "apps.catalog.migrations.0014_remove_smspool_numberotp").remove
+    service, country = Service.objects.first(), Country.objects.get(code="US")
+    clean = Provider.objects.create(adapter_key="smspool", name="SMSPool", is_enabled=True)
+    ProviderService.objects.create(provider=clean, service=service, country=country,
+                                   provider_service_code="x", cost_amount=Decimal("0.5"))
+    used = Provider.objects.create(adapter_key="numberotp", name="NumberOTP", is_enabled=True)
+    Order.objects.create(reference="VGH-OLD001", user=user, service=service, country=country,
+                         provider=used, price=Decimal("10.00"), idempotency_key="old-1")
+
+    remove(django_apps, None)
+
+    assert not Provider.objects.filter(adapter_key="smspool").exists()
+    assert not ProviderService.objects.filter(provider_id=clean.pk).exists()
+    used.refresh_from_db()
+    assert used.is_enabled is False
