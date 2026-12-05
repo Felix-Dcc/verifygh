@@ -1,0 +1,177 @@
+"""5SIM adapter, against a fake that answers like the samples in 5SIM's API
+reference (5sim.net/docs)."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+from django.core.cache import cache
+from django.utils import timezone
+
+from apps.catalog.models import Service
+from apps.common.errors import ProviderError
+from apps.verification.base import ProviderOrderState
+from apps.verification.fivesim import FiveSimProvider, best_operator
+from apps.verification.registry import available_adapters
+
+pytestmark = pytest.mark.django_db
+
+KEY = "ci-fivesim-key-not-real"
+SOON = (timezone.now() + timedelta(minutes=15)).isoformat()
+
+
+class _Response:
+    def __init__(self, payload, status_code=200):
+        self._payload = payload
+        self.status_code = status_code
+        self.text = payload if isinstance(payload, str) else ""
+
+    def json(self):
+        if isinstance(self._payload, str):
+            raise ValueError("not json")
+        return self._payload
+
+
+def _order(status="PENDING", sms=None, expires=SOON):
+    return {"id": 11631253, "phone": "+233501234567", "operator": "virtual34",
+            "product": "telegram", "price": 0.35, "status": status, "expires": expires,
+            "sms": sms, "created_at": "2026-12-05T08:13:38Z", "country": "ghana"}
+
+
+class Fake5Sim:
+    def __init__(self):
+        self.calls: list[dict] = []
+        self.buy = _Response(_order())
+        self.check = _order()
+
+    def __call__(self, method, url, params=None, headers=None, timeout=None):
+        self.calls.append({"url": url, "params": params, "headers": dict(headers or {})})
+        path = url.split("5sim.net", 1)[1]
+        if path == "/v1/guest/countries":
+            return _Response({"ghana": {"iso": {"gh": 1}, "prefix": {"+233": 1},
+                                        "text_en": "Ghana"},
+                              "usa": {"iso": {"us": 1}, "prefix": {"+1": 1}, "text_en": "USA"}})
+        if path == "/v1/guest/prices":
+            return _Response({"ghana": {
+                "telegram": {
+                    "virtual34": {"cost": 0.35, "count": 120, "rate": 80},
+                    "virtual21": {"cost": 0.20, "count": 50, "rate": 12},   # cheaper, rarely works
+                    "virtual2": {"cost": 0.30, "count": 0, "rate": 99},     # best, but empty
+                },
+                "vercel": {"virtual34": {"cost": 0.04, "count": 9}},        # not in our shop
+                "twitter": {"virtual4": {"cost": 0.08, "count": 7}},        # our "x"
+            }})
+        if path.startswith("/v1/user/buy/activation/"):
+            return self.buy
+        if path.startswith("/v1/user/check/"):
+            return _Response(self.check)
+        if path.startswith("/v1/user/cancel/"):
+            return _Response(_order(status="CANCELED"))
+        if path == "/v1/user/profile":
+            return _Response({"id": 1, "balance": 12.5, "frozen_balance": 0.35, "rating": 96})
+        raise AssertionError(path)
+
+
+@pytest.fixture
+def five(settings, monkeypatch):
+    cache.clear()
+    settings.PROVIDER_CREDENTIALS = {**settings.PROVIDER_CREDENTIALS,
+                                     "fivesim": {"api_key": KEY, "base_url": ""}}
+    settings.VERIFYGH = {**settings.VERIFYGH, "MARKETPLACE_COUNTRIES": ["GH"]}
+    fake = Fake5Sim()
+    monkeypatch.setattr("apps.verification.fivesim.requests.Session.request", fake)
+    yield fake
+    cache.clear()
+
+
+def test_it_is_registered():
+    assert "fivesim" in available_adapters()
+
+
+def test_the_operator_most_likely_to_deliver_wins_among_those_in_stock():
+    assert best_operator({"a": {"cost": 1, "count": 5, "rate": 40},
+                          "b": {"cost": 2, "count": 5, "rate": 90},
+                          "c": {"cost": 0.1, "count": 0, "rate": 99}}) == ("b", Decimal("2"), 5)
+    assert best_operator({"a": {"cost": 1, "count": 5}, "b": {"cost": 0.5, "count": 5}}) \
+        == ("b", Decimal("0.5"), 5)       # no rates: the cheaper
+    assert best_operator({"a": {"cost": 1, "count": 0}}) is None
+
+
+def test_the_catalogue_lists_only_services_in_our_shop_at_the_chosen_operators_price(five):
+    Service.objects.create(slug="telegram", name="Telegram")
+    Service.objects.create(slug="x", name="X (Twitter)")
+    offerings = FiveSimProvider().get_services()
+    assert sorted((o.code, o.country_code, o.cost, o.available_count) for o in offerings) == [
+        ("telegram", "GH", Decimal("0.35"), 120), ("x", "GH", Decimal("0.08"), 7)]
+    FiveSimProvider().create_order("x", "GH", "idem-x")
+    assert five.calls[-1]["url"].endswith("/buy/activation/ghana/virtual4/twitter")
+
+
+def test_an_order_buys_from_that_operator_with_the_key_in_a_header_only(five):
+    order = FiveSimProvider().create_order("telegram", "GH", "idem-1")
+    buy = [c for c in five.calls if "/buy/activation/" in c["url"]][0]
+    assert buy["url"].endswith("/v1/user/buy/activation/ghana/virtual34/telegram")
+    assert buy["headers"]["Authorization"] == f"Bearer {KEY}"
+    assert all(KEY not in c["url"] and KEY not in str(c["params"]) for c in five.calls)
+    assert "Authorization" not in [c for c in five.calls if "/guest/" in c["url"]][0]["headers"]
+    assert order.provider_order_id == "11631253"
+    assert order.phone_number == "+233501234567"
+    assert order.cost == Decimal("0.35")
+    assert order.state == ProviderOrderState.WAITING_FOR_CODE
+
+
+@pytest.mark.parametrize("reply,code,operational", [
+    (_Response("no free phones"), "Unavailable", False),
+    (_Response("not enough user balance", 400), "not enough user balance", True),
+    (_Response("bad operator", 400), "bad operator", False),
+])
+def test_a_refused_purchase_raises(five, reply, code, operational):
+    five.buy = reply
+    with pytest.raises(ProviderError) as caught:
+        FiveSimProvider().create_order("telegram", "GH", "idem-1")
+    assert caught.value.provider_code == code
+    assert caught.value.operational is operational
+
+
+def test_a_code_is_proven_by_the_message(five):
+    five.check = _order(status="RECEIVED", sms=[{
+        "created_at": "2026-12-05T08:20:38Z", "date": "2026-12-05T08:19:38Z",
+        "sender": "Telegram", "text": "Telegram code: 09363", "code": "09363"}])
+    status = FiveSimProvider().get_order_status("11631253")
+    assert status.state == ProviderOrderState.CODE_RECEIVED
+    assert status.code.code == "09363"
+    assert status.code.full_text == "Telegram code: 09363"
+
+
+@pytest.mark.parametrize("order,state", [
+    (_order("PENDING"), ProviderOrderState.WAITING_FOR_CODE),
+    (_order("RECEIVED", sms=[]), ProviderOrderState.WAITING_FOR_CODE),
+    (_order("FINISHED", sms=[]), ProviderOrderState.EXPIRED),
+    (_order("TIMEOUT"), ProviderOrderState.EXPIRED),
+    (_order("CANCELED"), ProviderOrderState.CANCELLED),
+    (_order("BANNED"), ProviderOrderState.CANCELLED),
+    (_order("PENDING", expires=(timezone.now() - timedelta(seconds=5)).isoformat()),
+     ProviderOrderState.EXPIRED),
+    (_order("SOMETHINGNEW"), ProviderOrderState.WAITING_FOR_CODE),
+])
+def test_statuses_without_a_message_never_read_as_delivered(five, order, state):
+    five.check = order
+    assert FiveSimProvider().get_order_status("11631253").state == state
+
+
+def test_cancel_stock_and_balance(five):
+    provider = FiveSimProvider()
+    assert provider.cancel_order("11631253") is True
+    assert provider.get_availability("telegram", "GH").count == 120
+    assert provider.get_availability("telegram", "ZZ").available is False
+    assert provider.get_balance().available == Decimal("12.5")
+    assert provider.health_check() is True
+
+
+def test_without_a_key_nothing_is_bought(settings):
+    settings.PROVIDER_CREDENTIALS = {**settings.PROVIDER_CREDENTIALS, "fivesim": {}}
+    provider = FiveSimProvider()
+    assert provider.is_configured is False
+    assert provider.health_check() is False
