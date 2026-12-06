@@ -146,15 +146,14 @@ def _cheapest_offering_prices() -> bool:
     return True
 
 
-def _record_cost_change(offering, previous, dto) -> None:
-    """Write down what the provider now charges. Only markets we sell are kept:
+def _cost_change(offering, previous, dto, selling: set):
+    """What the provider now charges, unsaved. Only markets we sell are kept:
     the full provider catalogue changes constantly and nobody buys most of it."""
-    from apps.catalog.marketplace import marketplace_country_codes
     from apps.pricing.models import CostSource, ProviderCostChange
 
-    if offering.country.code not in marketplace_country_codes():
-        return
-    ProviderCostChange.objects.create(
+    if offering.country.code not in selling:
+        return None
+    return ProviderCostChange(
         offering=offering,
         provider_key=offering.provider.adapter_key,
         service_name=offering.service.name[:80],
@@ -323,6 +322,11 @@ def sync_catalog(adapter_key: str | None = None, *, time_budget: float | None = 
                 ProviderService.objects.filter(provider=provider_row)
                 .select_related("provider", "service", "country")}
     unchanged: list = []
+    to_create: list = []
+    cost_changes: list = []
+    from apps.catalog.marketplace import marketplace_country_codes
+
+    selling = set(marketplace_country_codes())
     now = timezone.now()
     for dto in provider_services:
         slug = dto.code.lower()
@@ -348,15 +352,20 @@ def sync_catalog(adapter_key: str | None = None, *, time_budget: float | None = 
         }
 
         if row is None:
-            row = ProviderService.objects.create(
-                provider=provider_row, service=service, country=country,
-                last_synced_at=now, **fields)
+            # Saved below in batches: a first sync of 15,000 rows one by one
+            # outlasted the task's time limit (6 Dec 2026).
+            row = ProviderService(provider=provider_row, service=service, country=country,
+                                  last_synced_at=now, **fields)
             existing[(service.pk, country.pk)] = row
+            to_create.append(row)
             new_offerings.append(row.pk)
         else:
             changed = {name: value for name, value in fields.items()
                        if getattr(row, name) != value}
-            if changed:
+            if changed and row._state.adding:
+                for name, value in changed.items():  # listed twice; not saved yet
+                    setattr(row, name, value)
+            elif changed:
                 ProviderService.objects.filter(pk=row.pk).update(
                     **changed, last_synced_at=now, updated_at=now)
                 for name, value in changed.items():
@@ -366,12 +375,19 @@ def sync_catalog(adapter_key: str | None = None, *, time_budget: float | None = 
         summary["offerings"] += 1
         if cost_known and (previous is None or previous[0] != dto.cost
                            or previous[1] != dto.currency):
-            _record_cost_change(row, previous, dto)
+            record = _cost_change(row, previous, dto, selling)
+            if record is not None:
+                cost_changes.append(record)
             summary["cost_changes"] = summary.get("cost_changes", 0) + 1
             changed_costs.append(row.pk)
         if not dto.available:
             summary["unavailable"] += 1
 
+    ProviderService.objects.bulk_create(to_create, batch_size=1000)
+    if cost_changes:
+        from apps.pricing.models import ProviderCostChange
+
+        ProviderCostChange.objects.bulk_create(cost_changes, batch_size=1000)
     for start in range(0, len(unchanged), 1000):
         ProviderService.objects.filter(pk__in=unchanged[start:start + 1000]).update(
             last_synced_at=now)
