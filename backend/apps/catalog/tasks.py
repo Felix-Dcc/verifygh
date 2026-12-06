@@ -31,10 +31,19 @@ def warm_marketplace() -> int:
     without this a visitor paid that wait about once a minute (28 Nov 2026).
     Built here every 30 seconds, requests always find them cached.
     """
+    from django.core.cache import cache
+
     from apps.catalog import marketplace as mp
 
-    codes = mp.marketplace_country_codes()
-    for code in codes:
-        mp.country_rows(code, refresh=True)
-        mp.popular_slugs(code, refresh=True)
-    return len(codes)
+    # With 150+ countries a run can outlast the 30-second schedule; never two
+    # at once (the lock expires on its own if a worker dies mid-run).
+    if not cache.add("warm-marketplace:running", 1, 120):
+        return 0
+    try:
+        codes = mp.marketplace_country_codes()
+        for code in codes:
+            mp.country_rows(code, refresh=True)
+            mp.popular_slugs(code, refresh=True)
+        return len(codes)
+    finally:
+        cache.delete("warm-marketplace:running")

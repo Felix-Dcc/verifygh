@@ -252,3 +252,32 @@ def test_a_second_sync_writes_only_what_changed(five, django_assert_max_num_quer
         second = sync_catalog("fivesim")
     assert second["offerings"] == 2 and not second.get("cost_changes")
     assert ProviderService.objects.filter(provider__adapter_key="fivesim").count() == 2
+
+
+def test_a_second_provider_never_renames_a_country(five):
+    from apps.catalog.models import Country
+    from apps.catalog.services import sync_catalog
+
+    Country.objects.create(code="US", name="United States")
+    sync_catalog("fivesim")
+    assert Country.objects.get(code="US").name == "United States"   # not 5SIM's "USA"
+    assert Country.objects.get(code="GH").name == "Ghana"            # new: 5SIM's name
+
+
+def test_stock_for_150_countries_does_not_spend_the_call_budget(five, settings):
+    from apps.verification.registry import get_provider
+
+    settings.VERIFYGH = {**settings.VERIFYGH, "PROVIDER_RATE_LIMIT_PER_MINUTE": 2}
+    provider = get_provider("fivesim")
+    for _ in range(10):
+        assert provider.get_availability("telegram", "GH").available is True
+
+
+def test_the_shop_warmer_never_runs_twice_at_once():
+    from apps.catalog.tasks import warm_marketplace
+
+    cache.set("warm-marketplace:running", 1, 60)
+    try:
+        assert warm_marketplace() == 0
+    finally:
+        cache.delete("warm-marketplace:running")

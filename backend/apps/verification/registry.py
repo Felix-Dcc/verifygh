@@ -228,6 +228,10 @@ class RateLimitedProvider(VerificationProvider):
         return self._call("area_codes")
 
     def get_availability(self, service_code: str, country_code: str):
+        if self._inner.availability_is_cached:
+            # The buy screen asks once per country (150+); the provider is
+            # asked at most once a minute per service whatever the count.
+            return self._inner.get_availability(service_code, country_code)
         return self._call("get_availability", service_code, country_code)
 
     def create_order(self, service_code: str, country_code: str, idempotency_key: str,

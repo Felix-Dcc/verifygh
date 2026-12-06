@@ -259,6 +259,7 @@ def sync_catalog(adapter_key: str | None = None, *, time_budget: float | None = 
         summary["errors"].append(message)
         return summary
 
+    primary = provider_client.key == settings.VERIFYGH["VERIFICATION_PROVIDER"]
     country_rows: dict[str, Country] = {}
     for dto in provider_countries:
         code = dto.code.upper()
@@ -272,7 +273,9 @@ def sync_catalog(adapter_key: str | None = None, *, time_budget: float | None = 
         )
         # Refresh provider-owned fields only; is_enabled stays ours.
         updates = {}
-        if country.name != dto.name and dto.name:
+        # Only the primary provider renames a country; a second one (5SIM
+        # calls the US "USA") would otherwise rename it back and forth.
+        if country.name != dto.name and dto.name and primary:
             updates["name"] = dto.name
         if dto.dial_code and country.dial_code != dto.dial_code:
             updates["dial_code"] = dto.dial_code

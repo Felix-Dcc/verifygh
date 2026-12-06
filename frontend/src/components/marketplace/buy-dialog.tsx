@@ -490,7 +490,7 @@ function BlockerNotice({ code, message, email }: { code: string; message: string
     PROVIDER_UNAVAILABLE: <>Nothing was charged. Please try again in a moment.</>,
     PLATFORM_AT_CAPACITY: <>Nothing was charged. Please try again in a few minutes.</>,
     PRICE_UNAVAILABLE: <>Nothing was charged. Please try again later.</>,
-    UNSUPPORTED_COUNTRY: <>Numbers are available for the United States only.</>,
+    UNSUPPORTED_COUNTRY: <>We don&apos;t sell numbers from that country. Choose another one.</>,
     TEMPORARILY_UNAVAILABLE: <>Nothing was charged. Please try again shortly.</>,
     ACCOUNT_SUSPENDED: <>Contact support to resolve this.</>,
     MAINTENANCE: <>Nothing was charged. Please check back shortly.</>,

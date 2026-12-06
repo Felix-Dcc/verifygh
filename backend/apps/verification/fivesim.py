@@ -94,6 +94,11 @@ PRODUCTS = {
     "userlytics": "userlyticssecurity",
 }
 
+#: Where 5SIM's English name is not the country's ("England" for the UK).
+#: Only used for a country we do not have yet; existing names are kept.
+COUNTRY_NAMES = {"GB": "United Kingdom", "US": "United States", "PR": "Puerto Rico",
+                 "SV": "El Salvador", "SC": "Seychelles", "SZ": "Eswatini"}
+
 #: shortcut: 5SIM publishes no reuse window, only "reuse expired" when it has
 #: closed. We offer "use again" for this long after the code; a refusal is
 #: refunded like any failed purchase. Shorten once their real window is known.
@@ -206,19 +211,24 @@ class FiveSimProvider(VerificationProvider):
 
     # -- catalogue -------------------------------------------------------
 
-    def _countries(self) -> dict[str, str]:
-        """Our ISO code -> 5SIM's country name ("GH" -> "ghana")."""
-        cached = cache.get("fivesim:countries")
+    def _country_list(self) -> dict[str, tuple[str, str]]:
+        """Our ISO code -> (5SIM's key, English name): "GB" -> ("england", "England")."""
+        cached = cache.get("fivesim:country_list")
         if cached is None:
             payload = self._call("/v1/guest/countries", keyed=False)
             if not isinstance(payload, dict) or "error" in payload:
                 raise ProviderError("The verification provider returned an unexpected response.")
             cached = {}
-            for name, entry in payload.items():
+            for key, entry in payload.items():
                 for iso in (entry.get("iso") or {}) if isinstance(entry, dict) else ():
-                    cached.setdefault(str(iso).upper(), str(name))
-            cache.set("fivesim:countries", cached, CATALOGUE_CACHE_SECONDS)
+                    cached.setdefault(str(iso).upper(),
+                                      (str(key), str(entry.get("text_en") or key.title())))
+            cache.set("fivesim:country_list", cached, CATALOGUE_CACHE_SECONDS)
         return cached
+
+    def _countries(self) -> dict[str, str]:
+        """Our ISO code -> 5SIM's country name ("GH" -> "ghana")."""
+        return {iso: key for iso, (key, _) in self._country_list().items()}
 
     def _country(self, country_code: str) -> str:
         name = self._countries().get(str(country_code).upper())
@@ -266,8 +276,8 @@ class FiveSimProvider(VerificationProvider):
     def get_countries(self) -> list[ProviderCountryDTO]:
         """Every 5SIM country: all are synced and priced; MARKETPLACE_COUNTRIES
         decides which the shop shows."""
-        return [ProviderCountryDTO(code=iso, name=name.title())
-                for iso, name in self._countries().items()]
+        return [ProviderCountryDTO(code=iso, name=COUNTRY_NAMES.get(iso, name))
+                for iso, (_, name) in self._country_list().items()]
 
     def get_services(self, *, priority=None, time_budget=None,
                      skip=None) -> list[ProviderServiceDTO]:
@@ -321,6 +331,8 @@ class FiveSimProvider(VerificationProvider):
         if not choice:
             raise ProviderError("That service has no price available right now.")
         return choice[2]
+
+    availability_is_cached = True
 
     def get_availability(self, service_code: str, country_code: str) -> AvailabilityDTO:
         try:

@@ -4,7 +4,7 @@ Everything a customer sees is derived here from the synced catalogue and the
 pricing engine. Nothing is typed into the frontend, and three things are
 deliberately never made up:
 
-* **Countries.** Only MARKETPLACE_COUNTRIES (the US today). The list, the
+* **Countries.** Only MARKETPLACE_COUNTRIES (every 5SIM country, from 6 Dec 2026). The list, the
   quote and the purchase all refuse anything else, so a customer editing a
   request cannot buy from a country we have chosen not to sell.
 * **Stock.** A count is shown only when the provider reported one and it is

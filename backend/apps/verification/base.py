@@ -249,6 +249,11 @@ class VerificationProvider(abc.ABC):
 
     # -- reuse -------------------------------------------------------------
 
+    #: True when get_availability is answered from a shared cached price list
+    #: (5SIM: one call per product a minute, every country at once), so it
+    #: need not count against our per-minute budget for that provider.
+    availability_is_cached: bool = False
+
     #: Whether the provider documents reusing a finished verification's number
     #: for another code.
     supports_reuse: bool = False
