@@ -490,6 +490,11 @@ VERIFYGH = {
     # count and theirs agree, and a slot held back would only turn customers
     # away. If they ever disagree, the upstream refusal is refunded as usual.
     #
+    # Counted per provider, and only for providers with such a ceiling
+    # (has_open_order_ceiling): 5SIM publishes none, so its orders neither use
+    # these slots nor are refused by them, and a full TextVerified sends the
+    # order to 5SIM (6 Dec 2026).
+    #
     # Set to 0 to disable, which is right for the mock provider, where no
     # upstream ceiling exists.
     "MAX_PLATFORM_ACTIVE_ORDERS": env_int("MAX_PLATFORM_ACTIVE_ORDERS", 8),

@@ -77,8 +77,18 @@ def require_marketplace_country(code: str | None) -> str:
 
 
 def marketplace_countries() -> list[Country]:
+    """The countries the shop lists, in the configured order.
+
+    Only those with at least one number in stock: 5SIM lists some countries
+    (Bahamas, Chile...) with nothing to sell, and an empty country is a dead
+    end. One comes back by itself when a sync finds stock there. The first
+    (default) country always stays, so the shop never has an empty picker.
+    """
     allowed = marketplace_country_codes()
-    rows = {c.code: c for c in Country.objects.filter(code__in=allowed, is_enabled=True)}
+    stocked = set(sellable_offerings().filter(is_available=True)
+                  .values_list("country__code", flat=True).distinct())
+    stocked.update(allowed[:1])
+    rows = {c.code: c for c in Country.objects.filter(code__in=stocked, is_enabled=True)}
     # In the configured order: the first is the default tab.
     return [rows[code] for code in allowed if code in rows]
 

@@ -91,6 +91,17 @@ def test_only_the_configured_countries_are_offered(api, catalog):
     assert legacy["results"] == []
 
 
+def test_a_country_with_nothing_in_stock_is_not_listed(api, catalog):
+    ProviderService.objects.filter(country__code="CA").update(is_available=False)
+
+    assert [c["code"] for c in api.get("/api/v1/countries/").data] == ["US"]
+    assert [c["code"] for c in api.get(f"{MARKET}home/").data["countries"]] == ["US"]
+
+    # Back by itself once a sync finds stock there again.
+    ProviderService.objects.filter(country__code="CA").update(is_available=True)
+    assert [c["code"] for c in api.get("/api/v1/countries/").data] == ["US", "CA"]
+
+
 @pytest.mark.parametrize("country", ["GB", "NL", "de", "GH", "ZZ"])
 def test_other_countries_are_refused_everywhere(api, catalog, customer, user, funded_wallet,
                                                 country):

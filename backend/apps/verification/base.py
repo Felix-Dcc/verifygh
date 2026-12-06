@@ -290,6 +290,11 @@ class VerificationProvider(abc.ABC):
     #: report is only taken while the order is open).
     reports_straight_away: bool = False
 
+    #: Whether the provider caps how many unfinished numbers one account may
+    #: hold at once - MAX_PLATFORM_ACTIVE_ORDERS is that ceiling (TextVerified:
+    #: 8). 5SIM publishes none: only request rates, balance and rating.
+    has_open_order_ceiling: bool = True
+
     def report_number_issue(self, provider_order_id: str, reason: str) -> bool | None:
         """Tell the provider a number was unusable. None when it has no way to hear it.
 

@@ -166,23 +166,19 @@ def check_purchase_eligibility(user) -> None:
 
     _check_active_orders(user)
 
-    # Platform-wide, across every user: our supplier caps how many numbers one
-    # account may hold at once. Checked here, before any money moves, so a full
-    # queue is a polite refusal rather than a debited wallet and an upstream
-    # rejection. Distinct from the per-user cap above, and phrased so the user
-    # knows it is us and not them.
-    platform_cap = int(settings.VERIFYGH["MAX_PLATFORM_ACTIVE_ORDERS"])
-    if platform_cap:
-        in_flight = Order.objects.filter(status__in=UPSTREAM_ORDER_STATUSES).count()
-        if in_flight >= platform_cap:
-            logger.warning(
-                "platform_capacity_reached",
-                extra={"in_flight": in_flight, "cap": platform_cap},
-            )
-            raise ServiceUnavailable(
-                "We are at capacity right now. Please try again in a few minutes.",
-                code="PLATFORM_AT_CAPACITY",
-            )
+    # Platform-wide, across every user: TextVerified caps how many numbers one
+    # account may hold at once. Refused here only when every provider we sell
+    # through is full; otherwise the order goes to one with room (_with_room).
+    # Distinct from the per-user cap above, and phrased so the user knows it is
+    # us and not them.
+    from apps.catalog.models import Provider
+    from apps.verification.registry import available_adapters
+
+    selling = set(Provider.objects.filter(
+        is_enabled=True, resale_authorized=True, adapter_key__in=available_adapters(),
+    ).values_list("adapter_key", flat=True))
+    if selling and selling <= full_providers(selling):
+        raise _at_capacity()
 
     _check_daily_orders(user, flag_it=True)
 
@@ -197,6 +193,46 @@ def check_purchase_eligibility(user) -> None:
             f"You have reached the daily spending limit of {format_ghs(spend_cap)}.",
             code="DAILY_SPEND_LIMIT",
         )
+
+
+def _at_capacity() -> ServiceUnavailable:
+    return ServiceUnavailable("We are at capacity right now. Please try again in a few minutes.",
+                              code="PLATFORM_AT_CAPACITY")
+
+
+def full_providers(adapter_keys) -> set[str]:
+    """Providers holding MAX_PLATFORM_ACTIVE_ORDERS unfinished orders already.
+
+    Counted per provider: a 5SIM order does not use one of TextVerified's 8
+    slots, and 5SIM (no ceiling) is never full.
+    """
+    from apps.verification.registry import has_open_order_ceiling
+
+    cap = int(settings.VERIFYGH["MAX_PLATFORM_ACTIVE_ORDERS"])
+    full = set()
+    for key in adapter_keys:
+        if not cap or not has_open_order_ceiling(key):
+            continue
+        in_flight = Order.objects.filter(status__in=UPSTREAM_ORDER_STATUSES,
+                                         provider__adapter_key=key).count()
+        if in_flight >= cap:
+            logger.warning("platform_capacity_reached",
+                           extra={"provider": key, "in_flight": in_flight, "cap": cap})
+            full.add(key)
+    return full
+
+
+def _with_room(offerings: list[ProviderService]) -> list[ProviderService]:
+    """Drop offerings whose provider is full; refuse if none are left.
+
+    Checked before any money moves, so a full queue is a polite refusal (or a
+    switch to the other provider) rather than a charge and an upstream refusal.
+    """
+    full = full_providers({offering.provider.adapter_key for offering in offerings})
+    left = [offering for offering in offerings if offering.provider.adapter_key not in full]
+    if not left:
+        raise _at_capacity()
+    return left
 
 
 def _check_active_orders(user) -> None:
@@ -248,7 +284,7 @@ def _check_daily_spend(wallet, price) -> None:
 def resolve_offering(service_slug: str, country_code: str,
                      options: dict | None = None, user=None) -> ProviderService:
     """The preferred offering for a (service, country) pair - what we quote."""
-    return candidate_offerings(service_slug, country_code, options, user=user)[0]
+    return _with_room(candidate_offerings(service_slug, country_code, options, user=user))[0]
 
 
 #: How long after a number that got no code the customer's next try for the
@@ -501,7 +537,7 @@ def purchasable_offering(service_slug: str, country_code: str,
     """
     from apps.funding import services as funding
 
-    candidates = candidate_offerings(service_slug, country_code, options, user=user)
+    candidates = _with_room(candidate_offerings(service_slug, country_code, options, user=user))
     blocked: list[tuple[ProviderService, funding.FundingCheck]] = []
     last_error: ServiceUnavailable | None = None
     ceiling = None
@@ -896,6 +932,8 @@ def _another_code_on_the_number(*, user, original: Order, idempotency_key: str, 
          if candidate.provider_id == original.provider_id),
         None,
     )
+    if offering is not None:
+        _with_room([offering])
     if offering is None:
         raise ServiceUnavailable(
             "This number cannot be used again right now. Nothing was charged.", code=code)

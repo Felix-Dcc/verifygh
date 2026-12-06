@@ -59,6 +59,11 @@ def available_adapters() -> list[str]:
     return sorted(_REGISTRY)
 
 
+def has_open_order_ceiling(adapter_key: str) -> bool:
+    adapter = _REGISTRY.get(adapter_key)
+    return adapter is None or adapter.has_open_order_ceiling
+
+
 def get_provider(adapter_key: str | None = None) -> VerificationProvider:
     key = adapter_key or settings.VERIFYGH["VERIFICATION_PROVIDER"]
     adapter = _REGISTRY.get(key)

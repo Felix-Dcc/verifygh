@@ -471,6 +471,7 @@ class FiveSimProvider(VerificationProvider):
     #: Customer reports go to 5SIM the moment they are filed: a ban is only
     #: taken while the order is still open (15 minutes), long before staff review.
     reports_straight_away = True
+    has_open_order_ceiling = False
 
     def report_number_issue(self, provider_order_id: str, reason: str) -> bool | None:
         """Ban: tells 5SIM the number did not work. Refused once the order has closed."""

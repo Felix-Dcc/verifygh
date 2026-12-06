@@ -1129,3 +1129,84 @@ def test_sold_out_at_the_shown_price_names_the_dearer_one_without_charging(
     again = buy(auth(buyer))
     assert again.status_code == 201, again.data
     assert Order.objects.get(reference=again.data["reference"]).provider == second_provider
+
+
+# ---------------------------------------------------------------------------
+# Open-order ceiling: counted per provider (TextVerified has one, 5SIM none)
+# ---------------------------------------------------------------------------
+
+
+def hold_numbers(count: int, offering: ProviderService) -> None:
+    """`count` other customers' orders still waiting for a code at this provider."""
+    for index in range(count):
+        holder = User.objects.create_user(
+            email=f"holder-{offering.provider.adapter_key}-{index}@example.com",
+            password=PASSWORD)
+        Order.objects.create(
+            user=holder, reference=f"VG-HOLD-{offering.provider.adapter_key}-{index}",
+            service=offering.service, country=offering.country, provider=offering.provider,
+            status=OrderStatus.WAITING_FOR_CODE, price=Decimal("5.00"),
+            provider_cost=Decimal("1.00"), currency="GHS",
+            idempotency_key=f"hold-{offering.provider.adapter_key}-{index}")
+
+
+def second_instagram(provider: Provider) -> ProviderService:
+    return ProviderService.objects.get(provider=provider, service__slug="instagram",
+                                       country__code="US")
+
+
+def test_a_full_primary_sends_the_order_to_a_provider_without_a_ceiling(
+        api, auth, buyer, instagram_us, second_provider, settings, monkeypatch):
+    monkeypatch.setattr(SecondMock, "has_open_order_ceiling", False)
+    settings.VERIFYGH = {**settings.VERIFYGH, "MAX_PLATFORM_ACTIVE_ORDERS": 2}
+    verification_mock.force_scenario("HAPPY")
+    set_balance("100", instagram_us.provider)
+    set_balance("100", second_provider, key="mock2")
+    hold_numbers(2, instagram_us)
+
+    response = buy(auth(buyer))
+
+    assert response.status_code == 201, response.data
+    assert Order.objects.get(reference=response.data["reference"]).provider == second_provider
+
+
+def test_orders_at_a_provider_without_a_ceiling_leave_the_primary_free(
+        api, auth, buyer, instagram_us, second_provider, settings, monkeypatch):
+    monkeypatch.setattr(SecondMock, "has_open_order_ceiling", False)
+    settings.VERIFYGH = {**settings.VERIFYGH, "MAX_PLATFORM_ACTIVE_ORDERS": 2}
+    verification_mock.force_scenario("HAPPY")
+    set_balance("100", instagram_us.provider)
+    set_balance("100", second_provider, key="mock2")
+    hold_numbers(5, second_instagram(second_provider))
+
+    response = buy(auth(buyer))
+
+    assert response.status_code == 201, response.data
+    assert Order.objects.get(reference=response.data["reference"]).provider == instagram_us.provider
+
+
+def test_when_every_provider_is_full_nothing_is_charged(
+        api, auth, buyer, instagram_us, second_provider, settings):
+    settings.VERIFYGH = {**settings.VERIFYGH, "MAX_PLATFORM_ACTIVE_ORDERS": 1}
+    verification_mock.force_scenario("HAPPY")
+    set_balance("100", instagram_us.provider)
+    set_balance("100", second_provider, key="mock2")
+    hold_numbers(1, instagram_us)
+    hold_numbers(1, second_instagram(second_provider))
+    before = get_or_create_wallet(buyer).balance
+
+    response = buy(auth(buyer))
+
+    assert response.status_code == 503
+    assert response.data["error"]["code"] == "PLATFORM_AT_CAPACITY"
+    assert get_or_create_wallet(buyer).balance == before
+    assert not Order.objects.filter(user=buyer).exists()
+
+
+def test_fivesim_has_no_open_order_ceiling():
+    """5SIM documents request rates, balance and rating - no count of open numbers."""
+    from apps.verification.fivesim import FiveSimProvider
+    from apps.verification.textverified import TextVerifiedProvider
+
+    assert FiveSimProvider.has_open_order_ceiling is False
+    assert TextVerifiedProvider.has_open_order_ceiling is True
