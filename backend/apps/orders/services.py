@@ -246,13 +246,38 @@ def _check_daily_spend(wallet, price) -> None:
 
 
 def resolve_offering(service_slug: str, country_code: str,
-                     options: dict | None = None) -> ProviderService:
+                     options: dict | None = None, user=None) -> ProviderService:
     """The preferred offering for a (service, country) pair - what we quote."""
-    return candidate_offerings(service_slug, country_code, options)[0]
+    return candidate_offerings(service_slug, country_code, options, user=user)[0]
+
+
+#: How long after a number that got no code the customer's next try for the
+#: same service and country goes to a different provider first.
+SWITCH_PROVIDER_WINDOW = timedelta(hours=2)
+_NO_CODE_ENDINGS = {OrderStatus.EXPIRED, OrderStatus.CANCELLED, OrderStatus.REFUNDED,
+                    OrderStatus.FAILED}
+
+
+def _after_a_failed_number(offerings: list[ProviderService], user) -> list[ProviderService]:
+    """Move the provider whose last number got this customer no code to the back.
+
+    The customer's last order for this service and country ended without a
+    code: the next one tries the other provider first. Only reordered, so if
+    the other has no stock the first provider still serves.
+    """
+    if user is None or len({o.provider_id for o in offerings}) < 2:
+        return offerings
+    last = (Order.objects.filter(user=user, service=offerings[0].service,
+                                 country=offerings[0].country,
+                                 created_at__gte=timezone.now() - SWITCH_PROVIDER_WINDOW)
+            .order_by("-created_at").only("provider_id", "status", "code_received_at").first())
+    if last is None or last.code_received_at or last.status not in _NO_CODE_ENDINGS:
+        return offerings
+    return sorted(offerings, key=lambda o: o.provider_id == last.provider_id)
 
 
 def candidate_offerings(service_slug: str, country_code: str,
-                        options: dict | None = None) -> list[ProviderService]:
+                        options: dict | None = None, user=None) -> list[ProviderService]:
     """Every offering that could fill a (service, country) order, best first.
 
     Only providers that are enabled, have a registered adapter *and* have
@@ -312,7 +337,7 @@ def candidate_offerings(service_slug: str, country_code: str,
                 "now. Choose \"Any\" to buy.",
                 code="NUMBER_OPTIONS_UNAVAILABLE",
             )
-    return offerings
+    return _after_a_failed_number(offerings, user)
 
 
 # ---------------------------------------------------------------------------
@@ -462,7 +487,7 @@ def quote_with_options(offering: ProviderService, options: dict | None = None):
 
 
 def purchasable_offering(service_slug: str, country_code: str,
-                         options: dict | None = None) -> ProviderService:
+                         options: dict | None = None, user=None) -> ProviderService:
     """The offering to buy from, checked just before any money moves.
 
     Each candidate must pass two checks: our prepaid balance at its provider
@@ -476,17 +501,20 @@ def purchasable_offering(service_slug: str, country_code: str,
     """
     from apps.funding import services as funding
 
-    candidates = candidate_offerings(service_slug, country_code, options)
+    candidates = candidate_offerings(service_slug, country_code, options, user=user)
     blocked: list[tuple[ProviderService, funding.FundingCheck]] = []
     last_error: ServiceUnavailable | None = None
     ceiling = None
+    dearer: list = []
 
     for index, offering in enumerate(candidates):
         if index:
             try:
                 if ceiling is None:
                     ceiling = quote_with_options(candidates[0], options).customer_price
-                if quote_with_options(offering, options).customer_price > ceiling:
+                priced = quote_with_options(offering, options)
+                if priced.customer_price > ceiling:
+                    dearer.append((offering, priced))
                     continue
             except (ServiceUnavailable, ProviderError, ValueError):
                 continue
@@ -514,6 +542,22 @@ def purchasable_offering(service_slug: str, country_code: str,
         funding.purchase_blocked(offering, check)
     if blocked:
         raise ServiceUnavailable(funding.CUSTOMER_UNAVAILABLE, code="TEMPORARILY_UNAVAILABLE")
+    for offering, priced in dearer:
+        # Sold out at the price shown, but another provider has one at a higher
+        # price. Never charged without the customer seeing it: the stock check
+        # above has marked the cheaper one sold out, so the next quote shows this.
+        if not funding.check_funding(offering).ok:
+            continue
+        try:
+            confirm_live_availability(offering)
+        except ServiceUnavailable:
+            continue
+        raise ServiceUnavailable(
+            f"That number just sold out at the price shown. We have another one for "
+            f"{priced.currency} {priced.customer_price} - check the new price and buy again. "
+            "Nothing was charged.",
+            code="PRICE_CHANGED",
+        )
     raise last_error or ServiceUnavailable(
         "No numbers are available for that service and country right now.",
         code="NO_AVAILABILITY",
@@ -546,10 +590,11 @@ def confirm_live_availability(offering: ProviderService) -> None:
         )
 
 
-def quote(service_slug: str, country_code: str, options: dict | None = None) -> dict:
+def quote(service_slug: str, country_code: str, options: dict | None = None,
+          user=None) -> dict:
     from apps.catalog.marketplace import availability
 
-    offering = resolve_offering(service_slug, country_code, options)
+    offering = resolve_offering(service_slug, country_code, options, user=user)
     check_number_options(offering, options or {})
     priced = quote_with_options(offering, options)
     return {
@@ -594,7 +639,7 @@ def create_order(*, user, service_slug: str, country_code: str, idempotency_key:
     # request: which offering, whether our provider balance covers it, whether
     # it is in stock right now, and what it costs. The client sends a service
     # slug and a country code, nothing else.
-    offering = purchasable_offering(service_slug, country_code, options)
+    offering = purchasable_offering(service_slug, country_code, options, user=user)
     check_number_options(offering, options or {})
     priced = quote_with_options(offering, options)
     if not options:

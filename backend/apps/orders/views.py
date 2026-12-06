@@ -112,6 +112,7 @@ class OrderViewSet(
         priced = services.quote(
             data["service"], data["country"],
             services.parse_number_options(data.get("area_codes", ""), data.get("carriers", "")),
+            user=request.user,
         )
         from apps.wallet.services import get_or_create_wallet
 

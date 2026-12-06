@@ -1071,3 +1071,61 @@ def test_an_unauthorised_supplier_is_not_on_the_funding_page():
 
     Provider.objects.filter(adapter_key="onlinesim").update(resale_authorized=True)
     assert _funded_providers().filter(adapter_key="onlinesim").exists()
+
+
+# ---------------------------------------------------------------------------
+# Two providers working together
+# ---------------------------------------------------------------------------
+
+
+def test_after_a_number_with_no_code_the_next_one_comes_from_the_other_provider(
+        api, auth, buyer, instagram_us, second_provider):
+    verification_mock.force_scenario("HAPPY")
+    set_balance("100", instagram_us.provider)
+    set_balance("100", second_provider, key="mock2")
+    first = buy(auth(buyer))
+    assert Order.objects.get(reference=first.data["reference"]).provider == instagram_us.provider
+
+    Order.objects.filter(reference=first.data["reference"]).update(status=OrderStatus.EXPIRED)
+    second = buy(auth(buyer))
+    assert Order.objects.get(reference=second.data["reference"]).provider == second_provider
+
+    # A number that did get its code changes nothing.
+    Order.objects.filter(reference=second.data["reference"]).update(
+        status=OrderStatus.COMPLETED, code_received_at=timezone.now())
+    third = buy(auth(buyer))
+    assert Order.objects.get(reference=third.data["reference"]).provider == instagram_us.provider
+
+
+def test_sold_out_at_the_shown_price_names_the_dearer_one_without_charging(
+        api, auth, buyer, instagram_us, second_provider, monkeypatch):
+    from apps.orders import services as orders
+    from apps.pricing.history import refresh_offering_prices
+    from apps.pricing.models import MarkupType, PricingRule
+
+    PricingRule.objects.create(name="Second is dearer", provider=second_provider,
+                               markup_type=MarkupType.PERCENTAGE,
+                               markup_percent=Decimal("300.00"), priority=1)
+    refresh_offering_prices(source="PRICING_RULE", reason="test", actor=None)
+    verification_mock.force_scenario("HAPPY")
+    set_balance("100", instagram_us.provider)
+    set_balance("100", second_provider, key="mock2")
+    real = orders.confirm_live_availability
+
+    def primary_sold_out(offering):
+        if offering.provider_id == instagram_us.provider_id:
+            ProviderService.objects.filter(pk=offering.pk).update(is_available=False)
+            raise orders.ServiceUnavailable("sold out", code="NO_AVAILABILITY")
+        return real(offering)
+
+    monkeypatch.setattr(orders, "confirm_live_availability", primary_sold_out)
+
+    response = buy(auth(buyer))
+    assert response.status_code == 503
+    assert response.data["error"]["code"] == "PRICE_CHANGED"
+    assert not Order.objects.filter(user=buyer).exists()
+
+    # The next quote is the other provider's price, and buying gets its number.
+    again = buy(auth(buyer))
+    assert again.status_code == 201, again.data
+    assert Order.objects.get(reference=again.data["reference"]).provider == second_provider

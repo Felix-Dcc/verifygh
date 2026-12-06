@@ -187,6 +187,8 @@ export function BuyDialog({
           ? { code: error.code, message: error.message }
           : { code: "UNKNOWN", message: "Something went wrong. Please try again." },
       );
+      // Sold out at the old price; another supplier has one: show its price.
+      if (error instanceof ApiError && error.code === "PRICE_CHANGED") setQuoteAttempt((n) => n + 1);
       setSubmitting(false);
     }
   }
@@ -484,6 +486,7 @@ function BlockerNotice({ code, message, email }: { code: string; message: string
     DAILY_ORDER_LIMIT: <>You have hit today&apos;s order limit. It resets in 24 hours.</>,
     DAILY_SPEND_LIMIT: <>You have hit today&apos;s spending limit. It resets in 24 hours.</>,
     NO_AVAILABILITY: <>Check back shortly. Nothing was charged.</>,
+    PRICE_CHANGED: <>The button now shows the new price.</>,
     PROVIDER_UNAVAILABLE: <>Nothing was charged. Please try again in a moment.</>,
     PLATFORM_AT_CAPACITY: <>Nothing was charged. Please try again in a few minutes.</>,
     PRICE_UNAVAILABLE: <>Nothing was charged. Please try again later.</>,
@@ -495,6 +498,7 @@ function BlockerNotice({ code, message, email }: { code: string; message: string
   const soft = [
     "MAINTENANCE",
     "NO_AVAILABILITY",
+    "PRICE_CHANGED",
     "PROVIDER_UNAVAILABLE",
     "PLATFORM_AT_CAPACITY",
     "TEMPORARILY_UNAVAILABLE",
