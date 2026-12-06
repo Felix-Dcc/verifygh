@@ -323,6 +323,8 @@ def sync_catalog(adapter_key: str | None = None, *, time_budget: float | None = 
                 .select_related("provider", "service", "country")}
     unchanged: list = []
     to_create: list = []
+    to_update: list = []
+    update_fields: set[str] = set()
     cost_changes: list = []
     from apps.catalog.marketplace import marketplace_country_codes
 
@@ -366,10 +368,11 @@ def sync_catalog(adapter_key: str | None = None, *, time_budget: float | None = 
                 for name, value in changed.items():  # listed twice; not saved yet
                     setattr(row, name, value)
             elif changed:
-                ProviderService.objects.filter(pk=row.pk).update(
-                    **changed, last_synced_at=now, updated_at=now)
                 for name, value in changed.items():
                     setattr(row, name, value)
+                row.last_synced_at = row.updated_at = now
+                to_update.append(row)
+                update_fields.update(changed)
             else:
                 unchanged.append(row.pk)
         summary["offerings"] += 1
@@ -384,6 +387,11 @@ def sync_catalog(adapter_key: str | None = None, *, time_budget: float | None = 
             summary["unavailable"] += 1
 
     ProviderService.objects.bulk_create(to_create, batch_size=1000)
+    # In batches too: one UPDATE per row outlasted the time limit when a
+    # change touched all 17,600 5SIM rows at once (6 Dec 2026).
+    if to_update:
+        ProviderService.objects.bulk_update(
+            to_update, [*sorted(update_fields), "last_synced_at", "updated_at"], batch_size=500)
     if cost_changes:
         from apps.pricing.models import ProviderCostChange
 

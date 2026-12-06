@@ -314,3 +314,23 @@ def test_a_bought_number_expires_exactly_when_5sim_says(five):
     dto = FiveSimProvider()._order(_order(expires="2026-12-06T16:17:33.838603028Z"))
 
     assert dto.expires_at == datetime(2026, 12, 6, 16, 17, 33, 838603, tzinfo=UTC)
+
+
+def test_a_sync_that_changes_every_row_saves_them_in_batches(
+        five, django_assert_max_num_queries):
+    """On 6 Dec 2026 a change to all 17,600 rows (15 -> 20 minutes) saved one
+    row at a time and ran out of time; the query count must not grow per row."""
+    from apps.catalog.models import ProviderService
+    from apps.catalog.services import sync_catalog
+
+    Service.objects.create(slug="telegram", name="Telegram")
+    Service.objects.create(slug="x", name="X (Twitter)")
+    sync_catalog("fivesim")
+    rows = ProviderService.objects.filter(provider__adapter_key="fivesim")
+    rows.update(ttl_minutes=15)
+    cache.clear()
+
+    with django_assert_max_num_queries(30):
+        sync_catalog("fivesim")
+
+    assert set(rows.values_list("ttl_minutes", flat=True)) == {20}
