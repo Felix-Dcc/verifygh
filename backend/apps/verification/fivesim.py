@@ -108,6 +108,10 @@ COUNTRY_NAMES = {"GB": "United Kingdom", "US": "United States", "PR": "Puerto Ri
 #: closed. We offer "use again" for this long after the code; a refusal is
 #: refunded like any failed purchase. Shorten once their real window is known.
 REUSE_WINDOW = timedelta(hours=24)
+#: How long a 5SIM number waits for its code: 20 minutes from purchase (order
+#: 1157286539 on 6 Dec 2026: bought 15:57:28, expires 16:17:33). Only shown
+#: before buying; a bought order follows the exact `expires` 5SIM returns.
+NUMBER_LIFETIME_MINUTES = 20
 OUR_SLUGS = {product: slug for slug, product in PRODUCTS.items()}
 
 
@@ -340,7 +344,8 @@ class FiveSimProvider(VerificationProvider):
                         continue
                 offerings.append(ProviderServiceDTO(
                     code=slug, name=slug, country_code=iso, cost=cost, currency="USD",
-                    available=count > 0, available_count=count, ttl_minutes=15))
+                    available=count > 0, available_count=count,
+                    ttl_minutes=NUMBER_LIFETIME_MINUTES))
         if countries and failed == len(countries):
             raise ProviderError("The verification provider's price list could not be read.")
         logger.info("fivesim_catalog_listed", extra={"offerings": len(offerings),

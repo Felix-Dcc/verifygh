@@ -3,7 +3,7 @@ reference (5sim.net/docs)."""
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, timedelta
 from decimal import Decimal
 
 import pytest
@@ -238,6 +238,9 @@ def test_a_sold_out_service_is_listed_as_sold_out_not_left_as_it_was(five, monke
     assert offerings["telegram"].available is False
     assert offerings["telegram"].cost == Decimal("0.35")
     assert offerings["claude"].available is True       # 5SIM's "claudeai"
+    # A 5SIM number waits 20 minutes for its code (observed on a real order),
+    # in stock or not, so the buy screen states the same as 5SIM.
+    assert {o.ttl_minutes for o in offerings.values()} == {20}
 
 
 def test_a_second_sync_writes_only_what_changed(five, django_assert_max_num_queries):
@@ -302,3 +305,12 @@ def test_a_throttled_country_is_asked_again_after_the_pause(five, monkeypatch):
     offerings = FiveSimProvider().get_services()
     assert [o.code for o in offerings] == ["telegram"]
     assert pacing.throttled("fivesim")   # customers' calls are not delayed; the sync was
+
+
+def test_a_bought_number_expires_exactly_when_5sim_says(five):
+    """Our countdown and expiry sweep follow 5SIM's own `expires`, to the second."""
+    from datetime import datetime
+
+    dto = FiveSimProvider()._order(_order(expires="2026-12-06T16:17:33.838603028Z"))
+
+    assert dto.expires_at == datetime(2026, 12, 6, 16, 17, 33, 838603, tzinfo=UTC)
