@@ -113,6 +113,15 @@ def test_the_operator_most_likely_to_deliver_wins_among_those_in_stock():
     assert best_operator({"a": {"cost": 1, "count": 0}}) is None
 
 
+def test_an_operator_that_rarely_delivers_is_never_sold():
+    """UK WhatsApp on 6 Dec 2026: the only measured operator got codes 2.26% of
+    the time, the rest unmeasured. Sold out beats a near-certain refund."""
+    assert best_operator({"virtual34": {"cost": 0.935, "count": 2948684, "rate": 2.26},
+                          "virtual66": {"cost": 0.93, "count": 241, "rate": 0}}) is None
+    assert best_operator({"a": {"cost": 0.8, "count": 9, "rate": 11.11},
+                          "b": {"cost": 1.4, "count": 9, "rate": 20}}) == ("b", Decimal("1.4"), 9)
+
+
 def test_the_catalogue_lists_only_services_in_our_shop_at_the_chosen_operators_price(five):
     Service.objects.create(slug="telegram", name="Telegram")
     Service.objects.create(slug="x", name="X (Twitter)")

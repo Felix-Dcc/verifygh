@@ -128,13 +128,21 @@ def _when(value) -> datetime | None:
     return parsed if parsed and parsed.year > 1970 else None
 
 
+#: Least share of 5SIM orders that got a code (its `rate`, in %) for us to sell
+#: an operator's numbers. On 6 Dec 2026 we sold UK WhatsApp from an operator at
+#: 2.26% and Philippines WhatsApp at 11%; neither customer got a code.
+MIN_DELIVERY_RATE = 20.0
+
+
 def best_operator(operators: dict) -> tuple[str, Decimal, int] | None:
     """(operator, cost, count) of the in-stock operator most likely to deliver.
 
-    Highest `rate` first (5SIM leaves it out when too few orders: read as 0),
-    then the cheapest.
+    Highest `rate` first, then the cheapest. When 5SIM has delivery figures for
+    any in-stock operator, one below MIN_DELIVERY_RATE is never chosen - none
+    good enough reads as sold out. When it has none (too few orders to measure,
+    common for small apps), the cheapest is taken: no evidence either way.
     """
-    best = None
+    in_stock = []
     for name, entry in (operators or {}).items():
         if not isinstance(entry, dict):
             continue
@@ -146,10 +154,13 @@ def best_operator(operators: dict) -> tuple[str, Decimal, int] | None:
             continue
         if cost is None or count <= 0:
             continue
-        rank = (-rate, cost)
-        if best is None or rank < best[0]:
-            best = (rank, str(name), cost, count)
-    return best and best[1:]
+        in_stock.append((-rate, cost, str(name), count))
+    if any(rate for rate, *_ in in_stock):
+        in_stock = [entry for entry in in_stock if -entry[0] >= MIN_DELIVERY_RATE]
+    if not in_stock:
+        return None
+    _, cost, name, count = min(in_stock)
+    return name, cost, count
 
 
 class FiveSimProvider(VerificationProvider):

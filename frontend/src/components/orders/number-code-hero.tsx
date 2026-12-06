@@ -107,6 +107,8 @@ export function NumberCodeHero({
           status={status}
           message={message}
           ended={ended}
+          countryCode={countryCode}
+          countryName={countryName}
         />
       </div>
     </section>
@@ -365,12 +367,16 @@ function CodeArea({
   status,
   message,
   ended,
+  countryCode,
+  countryName,
 }: {
   code: string;
   allowed: boolean;
   status: string;
   message: string;
   ended: boolean;
+  countryCode: string;
+  countryName: string;
 }) {
   const { copied, copy } = useCopy("code");
 
@@ -485,6 +491,15 @@ function CodeArea({
           ? "Reserving your number. This takes a few seconds."
           : "Waiting for the SMS. The code appears here the moment it arrives - keep this page open, or come back to it from Orders."}
       </p>
+      {status !== "PROCESSING" && countryCode && countryCode !== "GH" ? (
+        // 5SIM's own advice: many apps only text a number when the sign-up
+        // seems to come from that number's country.
+        <p className="mt-2 text-caption leading-relaxed text-white/60">
+          <span className="font-semibold text-white/80">Tip:</span> many apps only send the code
+          when you seem to be in {countryName || "the number's country"}. Turn on a VPN set to{" "}
+          {countryName || "that country"}, then ask the app to send the code again.
+        </p>
+      ) : null}
     </>
   );
 }
