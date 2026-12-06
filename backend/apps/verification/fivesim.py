@@ -83,7 +83,16 @@ PRICES_CACHE_SECONDS = 60
 OPERATIONAL_ERRORS = {"not enough user balance", "not enough rating"}
 
 #: Our slug -> 5SIM's product, where they differ. The rest already match.
-PRODUCTS = {"x": "twitter"}
+PRODUCTS = {
+    "x": "twitter",
+    # Same service, longer name at 5SIM (checked against our catalogue, 6 Dec).
+    "cathaypacific": "cathay", "chispa": "chispadatinglatinos", "claude": "claudeai",
+    "crumbl": "crumblcookies", "dewu": "dewupoizon", "dunkindonuts": "dunkin",
+    "efsane": "efsanetr", "freecoinai": "freecoin", "freelancer": "freelancercom",
+    "grab": "grabtaxi", "handshake": "handshakeai", "i-say": "ipsosisay",
+    "pawnsapp": "pawns", "perplexityai": "perplexity", "ulysai": "ulys",
+    "userlytics": "userlyticssecurity",
+}
 
 #: shortcut: 5SIM publishes no reuse window, only "reuse expired" when it has
 #: closed. We offer "use again" for this long after the code; a refusal is
@@ -254,14 +263,11 @@ class FiveSimProvider(VerificationProvider):
         choice = best_operator(self._product_prices(self._product(service_code)).get(country))
         return choice and (country, *choice)
 
-    def _selling(self) -> list[str]:
-        return [str(code).strip().upper()
-                for code in settings.VERIFYGH.get("MARKETPLACE_COUNTRIES", []) if str(code).strip()]
-
     def get_countries(self) -> list[ProviderCountryDTO]:
-        selling = set(self._selling())
+        """Every 5SIM country: all are synced and priced; MARKETPLACE_COUNTRIES
+        decides which the shop shows."""
         return [ProviderCountryDTO(code=iso, name=name.title())
-                for iso, name in self._countries().items() if not selling or iso in selling]
+                for iso, name in self._countries().items()]
 
     def get_services(self, *, priority=None, time_budget=None,
                      skip=None) -> list[ProviderServiceDTO]:
@@ -275,16 +281,39 @@ class FiveSimProvider(VerificationProvider):
 
         known = set(Service.objects.values_list("slug", flat=True))
         offerings: list[ProviderServiceDTO] = []
-        for country in self.get_countries():
-            for product, operators in self._prices(self._country(country.code)).items():
+        # One call per country (~155, under 5SIM's 100/s): the all-in-one price
+        # list is 10 MB, too much to hold in a worker at once.
+        failed = 0
+        countries = self._countries()
+        for iso, country in countries.items():
+            try:
+                prices = self._prices(country)
+            except (ProviderError, ServiceUnavailable):
+                # One country's hiccup keeps its rows as they were; the rest sync.
+                failed += 1
+                continue
+            for product, operators in prices.items():
                 slug = product if product in known else OUR_SLUGS.get(product)
-                choice = slug in known and best_operator(operators)
+                if slug not in known:
+                    continue
+                choice = best_operator(operators)
                 if choice:
                     _, cost, count = choice
-                    offerings.append(ProviderServiceDTO(
-                        code=slug, name=slug, country_code=country.code, cost=cost,
-                        currency="USD", available_count=count, ttl_minutes=15))
-        logger.info("fivesim_catalog_listed", extra={"offerings": len(offerings)})
+                else:
+                    # Sold out everywhere: listed as such, so the shop stops
+                    # offering it until stock returns.
+                    cost = min((c for c in (_decimal(o.get("cost")) for o in operators.values()
+                                            if isinstance(o, dict)) if c), default=None)
+                    count = 0
+                    if cost is None:
+                        continue
+                offerings.append(ProviderServiceDTO(
+                    code=slug, name=slug, country_code=iso, cost=cost, currency="USD",
+                    available=count > 0, available_count=count, ttl_minutes=15))
+        if countries and failed == len(countries):
+            raise ProviderError("The verification provider's price list could not be read.")
+        logger.info("fivesim_catalog_listed", extra={"offerings": len(offerings),
+                                                     "countries_failed": failed})
         return offerings
 
     def get_pricing(self, service_code: str, country_code: str) -> Decimal:

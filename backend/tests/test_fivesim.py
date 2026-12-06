@@ -220,3 +220,35 @@ def test_a_report_bans_the_number_at_5sim(five):
     assert provider.supports_issue_reports and provider.reports_straight_away
     assert provider.report_number_issue("11631253", "NUMBER_ALREADY_LINKED") is True
     assert five.calls[-1]["url"].endswith("/v1/user/ban/11631253")
+
+
+def test_every_country_is_synced_whatever_the_shop_sells(five, settings):
+    settings.VERIFYGH = {**settings.VERIFYGH, "MARKETPLACE_COUNTRIES": ["US"]}
+    assert {c.code for c in FiveSimProvider().get_countries()} == {"GH", "US"}
+
+
+def test_a_sold_out_service_is_listed_as_sold_out_not_left_as_it_was(five, monkeypatch):
+    Service.objects.create(slug="telegram", name="Telegram")
+    Service.objects.create(slug="claude", name="Claude")
+    monkeypatch.setattr(Fake5Sim, "_country_prices", staticmethod(lambda: {"ghana": {
+        "telegram": {"virtual34": {"cost": 0.35, "count": 0}},
+        "claudeai": {"virtual4": {"cost": 0.5, "count": 3}}}}))
+    offerings = {o.code: o for o in FiveSimProvider().get_services()}
+    assert offerings["telegram"].available is False
+    assert offerings["telegram"].cost == Decimal("0.35")
+    assert offerings["claude"].available is True       # 5SIM's "claudeai"
+
+
+def test_a_second_sync_writes_only_what_changed(five, django_assert_max_num_queries):
+    from apps.catalog.models import ProviderService
+    from apps.catalog.services import sync_catalog
+
+    Service.objects.create(slug="telegram", name="Telegram")
+    Service.objects.create(slug="x", name="X (Twitter)")
+    first = sync_catalog("fivesim")
+    assert first["offerings"] == 2 and not first["errors"]
+    cache.clear()
+    with django_assert_max_num_queries(30):
+        second = sync_catalog("fivesim")
+    assert second["offerings"] == 2 and not second.get("cost_changes")
+    assert ProviderService.objects.filter(provider__adapter_key="fivesim").count() == 2

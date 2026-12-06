@@ -314,6 +314,13 @@ def sync_catalog(adapter_key: str | None = None, *, time_budget: float | None = 
 
     new_offerings: list = []
     changed_costs: list = []
+    # Every existing row in one query; only rows that changed are written, so
+    # a sync of tens of thousands of offerings (5SIM, every country) stays cheap.
+    existing = {(row.service_id, row.country_id): row for row in
+                ProviderService.objects.filter(provider=provider_row)
+                .select_related("provider", "service", "country")}
+    unchanged: list = []
+    now = timezone.now()
     for dto in provider_services:
         slug = dto.code.lower()
         code = dto.country_code.upper()
@@ -322,38 +329,49 @@ def sync_catalog(adapter_key: str | None = None, *, time_budget: float | None = 
         if service is None or country is None:
             continue
 
-        previous = ProviderService.objects.filter(
-            provider=provider_row, service=service, country=country
-        ).values_list("cost_amount", "cost_currency").first()
+        row = existing.get((service.pk, country.pk))
+        previous = (row.cost_amount, row.cost_currency) if row else None
         cost_known = dto.cost is not None and dto.cost > 0
+        fields = {
+            "provider_service_code": dto.code,
+            "cost_amount": dto.cost,
+            "cost_currency": dto.currency,
+            "cost_source": "PROVIDER_API" if cost_known else "NOT_SYNCED",
+            **({"is_available": dto.available, "available_count": dto.available_count}
+               if dto.reports_stock else {}),
+            "supports_sms": dto.supports_sms,
+            "supports_voice": dto.supports_voice,
+            "ttl_minutes": dto.ttl_minutes,
+        }
 
-        offering, created = ProviderService.objects.update_or_create(
-            provider=provider_row,
-            service=service,
-            country=country,
-            defaults={
-                "provider_service_code": dto.code,
-                "cost_amount": dto.cost,
-                "cost_currency": dto.currency,
-                "cost_source": "PROVIDER_API" if cost_known else "NOT_SYNCED",
-                **({"is_available": dto.available, "available_count": dto.available_count}
-                   if dto.reports_stock else {}),
-                "supports_sms": dto.supports_sms,
-                "supports_voice": dto.supports_voice,
-                "ttl_minutes": dto.ttl_minutes,
-                "last_synced_at": timezone.now(),
-            },
-        )
+        if row is None:
+            row = ProviderService.objects.create(
+                provider=provider_row, service=service, country=country,
+                last_synced_at=now, **fields)
+            existing[(service.pk, country.pk)] = row
+            new_offerings.append(row.pk)
+        else:
+            changed = {name: value for name, value in fields.items()
+                       if getattr(row, name) != value}
+            if changed:
+                ProviderService.objects.filter(pk=row.pk).update(
+                    **changed, last_synced_at=now, updated_at=now)
+                for name, value in changed.items():
+                    setattr(row, name, value)
+            else:
+                unchanged.append(row.pk)
         summary["offerings"] += 1
-        if created:
-            new_offerings.append(offering.pk)
         if cost_known and (previous is None or previous[0] != dto.cost
                            or previous[1] != dto.currency):
-            _record_cost_change(offering, previous, dto)
+            _record_cost_change(row, previous, dto)
             summary["cost_changes"] = summary.get("cost_changes", 0) + 1
-            changed_costs.append(offering.pk)
+            changed_costs.append(row.pk)
         if not dto.available:
             summary["unavailable"] += 1
+
+    for start in range(0, len(unchanged), 1000):
+        ProviderService.objects.filter(pk__in=unchanged[start:start + 1000]).update(
+            last_synced_at=now)
 
     Provider.objects.filter(pk=provider_row.pk).update(
         last_synced_at=timezone.now(), last_sync_error=""
