@@ -95,6 +95,7 @@ def five(settings, monkeypatch):
     settings.VERIFYGH = {**settings.VERIFYGH, "MARKETPLACE_COUNTRIES": ["GH"]}
     fake = Fake5Sim()
     monkeypatch.setattr("apps.verification.fivesim.requests.Session.request", fake)
+    monkeypatch.setattr("apps.verification.pacing.wait_turn", lambda *a, **k: True)
     yield fake
     cache.clear()
 
@@ -281,3 +282,23 @@ def test_the_shop_warmer_never_runs_twice_at_once():
         assert warm_marketplace() == 0
     finally:
         cache.delete("warm-marketplace:running")
+
+
+def test_a_throttled_country_is_asked_again_after_the_pause(five, monkeypatch):
+    from apps.verification import pacing
+
+    Service.objects.create(slug="telegram", name="Telegram")
+    real = five.__call__
+    refused = {"left": 1}
+
+    def once_429(method, url, params=None, headers=None, timeout=None):
+        if params == {"country": "ghana"} and refused["left"]:
+            refused["left"] -= 1
+            return _Response({}, status_code=429)
+        return real(method, url, params=params, headers=headers, timeout=timeout)
+
+    monkeypatch.setattr("apps.verification.fivesim.requests.Session.request",
+                        staticmethod(once_429))
+    offerings = FiveSimProvider().get_services()
+    assert [o.code for o in offerings] == ["telegram"]
+    assert pacing.throttled("fivesim")   # customers' calls are not delayed; the sync was

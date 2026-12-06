@@ -52,6 +52,7 @@ through it.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -62,6 +63,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from apps.common.errors import ProviderError, ServiceUnavailable
+from apps.verification import pacing
 from apps.verification.base import (
     AvailabilityDTO,
     BalanceDTO,
@@ -78,6 +80,9 @@ logger = logging.getLogger("verifygh.provider.fivesim")
 REQUEST_TIMEOUT = 20
 CATALOGUE_CACHE_SECONDS = 6 * 3600
 PRICES_CACHE_SECONDS = 60
+#: The whole catalogue, ~152 paced calls; inside the sync task's own 330 s
+#: soft limit (config/celery.py), with time left to write the rows.
+SYNC_TIME_BUDGET_SECONDS = 240
 
 #: Refusals that are ours to fix (top up, rating), not the customer's bad luck.
 OPERATIONAL_ERRORS = {"not enough user balance", "not enough rating"}
@@ -187,6 +192,7 @@ class FiveSimProvider(VerificationProvider):
         if response.status_code in (429, 503):
             logger.warning("fivesim_rate_limited", extra={"path": path,
                                                           "status": response.status_code})
+            pacing.note_throttled(self.key)  # background work stands aside
             raise ServiceUnavailable("The verification provider is busy. Please try again shortly.",
                                      code="PROVIDER_RATE_LIMITED")
         if response.status_code in (401, 403):
@@ -295,11 +301,26 @@ class FiveSimProvider(VerificationProvider):
         # list is 10 MB, too much to hold in a worker at once.
         failed = 0
         countries = self._countries()
+        # 5SIM answers 429 to back-to-back price calls (31 in the 14:15 sync on
+        # 6 Dec, after 11 countries): calls are spaced by the shared pacing,
+        # which slows down and stands aside on a 429, and a refused country
+        # is asked once more after the pause.
+        deadline = time.monotonic() + (time_budget or SYNC_TIME_BUDGET_SECONDS)
         for iso, country in countries.items():
-            try:
-                prices = self._prices(country)
-            except (ProviderError, ServiceUnavailable):
-                # One country's hiccup keeps its rows as they were; the rest sync.
+            prices = None
+            for _ in range(2):
+                if not pacing.wait_turn(self.key, deadline):
+                    break
+                try:
+                    prices = self._prices(country)
+                    pacing.note_ok(self.key)
+                    break
+                except ServiceUnavailable:
+                    continue  # throttled: wait_turn sits out the pause
+                except ProviderError:
+                    break
+            if prices is None:
+                # Its rows stay as they were; the next sync tries again.
                 failed += 1
                 continue
             for product, operators in prices.items():
