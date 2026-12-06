@@ -444,7 +444,7 @@ def report_issue(order, *, user, reason: str, details: str = "",
         "number_issue_reported",
         extra={"issue": issue.reference, "order": order.reference, "reason": reason},
     )
-    if provider_reviews:
+    if provider_reviews or reports_straight_away(order.provider.adapter_key):
         from apps.numbers.tasks import send_issue_to_provider
 
         transaction.on_commit(lambda: send_issue_to_provider.delay(str(issue.pk)))
@@ -521,6 +521,19 @@ def provider_reviews_reports(adapter_key: str) -> bool:
         return bool(get_provider(adapter_key).tracks_report_refunds)
     except ServiceUnavailable:
         return False
+
+
+def reports_straight_away(adapter_key: str) -> bool:
+    from apps.verification.registry import get_provider
+
+    try:
+        return bool(get_provider(adapter_key).reports_straight_away)
+    except ServiceUnavailable:
+        return False
+
+
+def _already_reported(issue: VerificationIssue) -> bool:
+    return issue.provider_report in (ProviderReportStatus.ACCEPTED, ProviderReportStatus.REFUSED)
 
 
 def send_to_provider(issue: VerificationIssue) -> bool:
@@ -825,7 +838,9 @@ def approve_refund(issue, *, admin, reason: str, request=None) -> VerificationIs
     refund = Refund.objects.filter(order=order).first()
     provider = order.provider
     provider_report = ProviderReportStatus.NOT_SUPPORTED
-    if _provider_supports_reports(provider.adapter_key):
+    if _already_reported(issue):
+        provider_report = issue.provider_report
+    elif _provider_supports_reports(provider.adapter_key):
         # issue_refund already asked the provider for its refund, which for a
         # provider with a report mechanism *is* the report.
         provider_report = (ProviderReportStatus.ACCEPTED
@@ -950,13 +965,17 @@ def approve_replacement(issue, *, admin, reason: str, request=None) -> Verificat
     # Tell the provider, where it has a documented way to hear it. OnlineSim
     # does not; TextVerified did, but is no longer a supplier.
     provider_report = ProviderReportStatus.NOT_SUPPORTED
-    try:
-        outcome = get_provider(original.provider.adapter_key).report_number_issue(
-            original.provider_order_id, issue.reason
-        )
-    except Exception:
-        logger.warning("provider_issue_report_failed", extra={"issue": issue.reference})
-        outcome = False
+    if _already_reported(issue):
+        outcome = None  # sent when the customer filed it; never twice
+        provider_report = issue.provider_report
+    else:
+        try:
+            outcome = get_provider(original.provider.adapter_key).report_number_issue(
+                original.provider_order_id, issue.reason
+            )
+        except Exception:
+            logger.warning("provider_issue_report_failed", extra={"issue": issue.reference})
+            outcome = False
     if outcome is not None:
         provider_report = (ProviderReportStatus.ACCEPTED if outcome
                            else ProviderReportStatus.REFUSED)

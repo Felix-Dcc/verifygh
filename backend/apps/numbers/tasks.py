@@ -65,11 +65,23 @@ def send_issue_to_provider(issue_id: str, attempt: int = 1) -> bool:
     window; retried because a provider hiccup must not cost the customer their
     claim.
     """
-    from apps.numbers.models import IssueStatus, VerificationIssue
+    from django.db.models import Q
+
+    from apps.numbers.models import (
+        OPEN_ISSUE_STATUSES,
+        IssueStatus,
+        ProviderReportStatus,
+        VerificationIssue,
+    )
     from apps.numbers.services import send_to_provider
 
+    # Awaiting the provider's decision (TextVerified), or still open and not
+    # yet sent (5SIM, where staff decide the refund).
     issue = (VerificationIssue.objects.select_related("order__provider")
-             .filter(pk=issue_id, status=IssueStatus.AWAITING_PROVIDER).first())
+             .filter(Q(status=IssueStatus.AWAITING_PROVIDER)
+                     | Q(status__in=OPEN_ISSUE_STATUSES,
+                         provider_report=ProviderReportStatus.NOT_SENT),
+                     pk=issue_id).first())
     if issue is None:
         return True
     if send_to_provider(issue):

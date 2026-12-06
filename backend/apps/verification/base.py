@@ -280,6 +280,11 @@ class VerificationProvider(abc.ABC):
     #: work (for example, one a service says is already registered).
     supports_issue_reports: bool = False
 
+    #: Send a customer's report to the provider as soon as it is filed, even
+    #: though staff, not the provider, decide the customer's refund (5SIM: a
+    #: report is only taken while the order is open).
+    reports_straight_away: bool = False
+
     def report_number_issue(self, provider_order_id: str, reason: str) -> bool | None:
         """Tell the provider a number was unusable. None when it has no way to hear it.
 

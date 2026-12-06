@@ -173,6 +173,7 @@ class RateLimitedProvider(VerificationProvider):
         self.supports_webhooks = inner.supports_webhooks
         self.supports_issue_reports = inner.supports_issue_reports
         self.tracks_report_refunds = inner.tracks_report_refunds
+        self.reports_straight_away = inner.reports_straight_away
         self.supports_balance = inner.supports_balance
         self.supports_reuse = inner.supports_reuse
         self.supports_reactivation = inner.supports_reactivation

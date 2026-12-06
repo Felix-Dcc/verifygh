@@ -17,6 +17,11 @@ nothing else:
                                   sender, text, code}]
     GET /v1/user/cancel/{id}      400 "order has sms" / "order expired" / ...
     GET /v1/user/profile          {balance, frozen_balance, rating, ...}
+    GET /v1/user/reuse/{product}/{number}   another code on the same number
+                                  (digits only); 400 "reuse not possible",
+                                  "reuse false", "reuse expired", ...
+    GET /v1/user/ban/{id}         report a number that did not work; same
+                                  order shape, status BANNED
 
 Statuses: PENDING, RECEIVED (waiting for SMS), CANCELED, TIMEOUT, FINISHED,
 BANNED. A number waits 15 minutes for a code. The token goes in an
@@ -47,7 +52,7 @@ through it.
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 import requests
@@ -79,6 +84,11 @@ OPERATIONAL_ERRORS = {"not enough user balance", "not enough rating"}
 
 #: Our slug -> 5SIM's product, where they differ. The rest already match.
 PRODUCTS = {"x": "twitter"}
+
+#: shortcut: 5SIM publishes no reuse window, only "reuse expired" when it has
+#: closed. We offer "use again" for this long after the code; a refusal is
+#: refunded like any failed purchase. Shorten once their real window is known.
+REUSE_WINDOW = timedelta(hours=24)
 OUR_SLUGS = {product: slug for slug, product in PRODUCTS.items()}
 
 
@@ -348,13 +358,16 @@ class FiveSimProvider(VerificationProvider):
                            received_at=_when(latest.get("date") or latest.get("created_at")),
                            sender=str(latest.get("sender") or ""))
         phone = str(payload.get("phone") or "")
+        received = code.received_at if code else None
         return ProviderOrderDTO(
             provider_order_id=order_id, state=state, phone_number=phone,
             expires_at=expires_at, cost=_decimal(payload.get("price")), currency="USD",
             code=code,
+            reusable_until=(received or timezone.now()) + REUSE_WINDOW if code else None,
             failure_reason=("The provider cancelled this number."
                             if state == ProviderOrderState.CANCELLED else ""),
-            raw={"status": status[:20], "operator": str(payload.get("operator") or "")[:40]})
+            raw={"status": status[:20], "operator": str(payload.get("operator") or "")[:40],
+                 "product": str(payload.get("product") or "")[:40]})
 
     def get_order_status(self, provider_order_id: str) -> ProviderOrderDTO:
         payload = self._call(f"/v1/user/check/{provider_order_id}")
@@ -374,6 +387,35 @@ class FiveSimProvider(VerificationProvider):
 
     def refund_order(self, provider_order_id: str) -> bool:
         return self.cancel_order(provider_order_id)
+
+    # -- the same number again, and bad numbers ----------------------------
+
+    supports_reuse = True
+
+    def reuse_order(self, provider_order_id: str, idempotency_key: str) -> ProviderOrderDTO:
+        """Re-buy: the original order says which product and number to ask for."""
+        original = self.get_order_status(provider_order_id)
+        number = "".join(ch for ch in original.phone_number if ch.isdigit())
+        product = original.raw.get("product")
+        if not (number and product):
+            raise self._refused("reuse not possible")
+        payload = self._call(f"/v1/user/reuse/{product}/{number}")
+        if not isinstance(payload, dict) or "error" in payload or not payload.get("id"):
+            raise self._refused(str(payload.get("error") or "") if isinstance(payload, dict)
+                                else "")
+        return self._order(payload)
+
+    supports_issue_reports = True
+    #: Customer reports go to 5SIM the moment they are filed: a ban is only
+    #: taken while the order is still open (15 minutes), long before staff review.
+    reports_straight_away = True
+
+    def report_number_issue(self, provider_order_id: str, reason: str) -> bool | None:
+        """Ban: tells 5SIM the number did not work. Refused once the order has closed."""
+        payload = self._call(f"/v1/user/ban/{provider_order_id}")
+        ok = isinstance(payload, dict) and str(payload.get("status") or "").upper() == "BANNED"
+        logger.info("fivesim_ban", extra={"order": provider_order_id, "accepted": ok})
+        return ok
 
     # -- our account -----------------------------------------------------
 

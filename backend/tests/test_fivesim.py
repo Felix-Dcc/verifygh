@@ -45,6 +45,7 @@ class Fake5Sim:
         self.calls: list[dict] = []
         self.buy = _Response(_order())
         self.check = _order()
+        self.reuse = _Response({**_order(), "id": 11631299})
 
     def __call__(self, method, url, params=None, headers=None, timeout=None):
         self.calls.append({"url": url, "params": params, "headers": dict(headers or {})})
@@ -63,6 +64,10 @@ class Fake5Sim:
             return self.buy
         if path.startswith("/v1/user/check/"):
             return _Response(self.check)
+        if path.startswith("/v1/user/reuse/"):
+            return self.reuse
+        if path.startswith("/v1/user/ban/"):
+            return _Response(_order(status="BANNED"))
         if path.startswith("/v1/user/cancel/"):
             return _Response(_order(status="CANCELED"))
         if path == "/v1/user/profile":
@@ -190,3 +195,28 @@ def test_without_a_key_nothing_is_bought(settings):
     provider = FiveSimProvider()
     assert provider.is_configured is False
     assert provider.health_check() is False
+
+
+def test_a_code_opens_the_reuse_window_and_reuse_asks_for_the_same_number(five):
+    five.check = _order(status="RECEIVED", sms=[{
+        "date": "2026-12-05T08:19:38Z", "text": "code 1", "code": "1"}])
+    status = FiveSimProvider().get_order_status("11631253")
+    assert status.reusable_until is not None
+
+    again = FiveSimProvider().reuse_order("11631253", "idem-r")
+    assert five.calls[-1]["url"].endswith("/v1/user/reuse/telegram/233501234567")
+    assert again.provider_order_id == "11631299"
+    assert FiveSimProvider().get_order_status("11631253").reusable_until  # unchanged
+
+
+def test_a_refused_reuse_raises_so_the_customer_is_refunded(five):
+    five.reuse = _Response("reuse expired", 400)
+    with pytest.raises(ProviderError):
+        FiveSimProvider().reuse_order("11631253", "idem-r")
+
+
+def test_a_report_bans_the_number_at_5sim(five):
+    provider = FiveSimProvider()
+    assert provider.supports_issue_reports and provider.reports_straight_away
+    assert provider.report_number_issue("11631253", "NUMBER_ALREADY_LINKED") is True
+    assert five.calls[-1]["url"].endswith("/v1/user/ban/11631253")

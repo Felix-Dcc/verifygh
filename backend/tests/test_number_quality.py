@@ -875,3 +875,40 @@ def test_a_declined_report_is_reversed_when_the_provider_refunds_after_all(
     assert act(staff, issue.reference, "provider-refunded",
                reason="again").status_code == 409
     assert balance(user) == before + delivered.price
+
+
+# ---------------------------------------------------------------------------
+# Reports sent at once, refund decided by staff (5SIM's ban)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def straight_away(monkeypatch):
+    reports = []
+    cls = verification_mock.MockVerificationProvider
+    monkeypatch.setattr(cls, "reports_straight_away", True, raising=False)
+    original = cls.report_number_issue
+
+    def recording(self, provider_order_id, reason):
+        reports.append(provider_order_id)
+        return original(self, provider_order_id, reason)
+
+    monkeypatch.setattr(cls, "report_number_issue", recording)
+    return reports
+
+
+def test_a_straight_away_report_reaches_the_provider_before_staff_and_only_once(
+        customer, staff, delivered, straight_away):
+    response = report_with_evidence(customer, delivered)
+    assert response.status_code == 201, response.data
+
+    issue = VerificationIssue.objects.get(order=delivered)
+    assert straight_away == [delivered.provider_order_id]
+    assert issue.provider_report == "ACCEPTED"
+    assert issue.status != IssueStatus.AWAITING_PROVIDER  # staff still decide the refund
+
+    with _capture(execute=True):
+        assert act(staff, issue.reference, "replace").status_code == 200
+    issue.refresh_from_db()
+    assert straight_away == [delivered.provider_order_id]  # not reported twice
+    assert issue.provider_report == "ACCEPTED"
