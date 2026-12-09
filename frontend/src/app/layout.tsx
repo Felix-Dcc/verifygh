@@ -52,9 +52,9 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_ORIGIN || "https://www.getverifygh
  * which move with the provider and the cedi.
  */
 const DESCRIPTION =
-  "Receive SMS verification codes on a US number for WhatsApp, TikTok, Google and more. " +
+  "Receive SMS verification codes on US, UK and other numbers from 180+ countries for WhatsApp, TikTok, Google and more. " +
   "Pay in cedis with MTN MoMo, Telecel Cash or AT Money. Refunded if no code arrives.";
-const DEFAULT_TITLE = `${BRAND} \u2014 US Numbers for SMS Verification, Paid with MoMo`;
+const DEFAULT_TITLE = `${BRAND} \u2014 Numbers from 180+ Countries for SMS Verification, Paid with MoMo`;
 
 /**
  * Titles read "VerifyGH — Wallet" and so on: each route's layout supplies the
@@ -87,6 +87,7 @@ export const metadata: Metadata = {
   appleWebApp: { title: BRAND, capable: true, statusBarStyle: "default" },
   keywords: [
     "US number for verification",
+    "virtual number for verification",
     "SMS verification Ghana",
     "virtual number Ghana",
     "Mobile Money",

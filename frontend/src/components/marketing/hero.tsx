@@ -70,8 +70,8 @@ export function Hero() {
             Don&apos;t give out your number. <span className="text-dawn">Use ours.</span>
           </h1>
           <p className="mx-auto mt-5 max-w-lg text-pretty text-lg leading-relaxed text-white/75 lg:mx-0">
-            Receive SMS verification codes on a US number, without exposing your personal phone
-            number. Pay in cedis with Mobile Money.
+            Receive SMS verification codes on a US number or one from 180+ other countries,
+            without exposing your personal phone number. Pay in cedis with Mobile Money.
           </p>
 
           <div className="mt-8 flex flex-col items-stretch gap-3 sm:flex-row sm:justify-center lg:justify-start">

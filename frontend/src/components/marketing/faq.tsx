@@ -13,7 +13,7 @@ const FAQ_ITEMS: { question: string; answer: React.ReactNode }[] = [
     question: "What is VerifyGH?",
     answer: (
       <>
-        VerifyGH gives you a US phone number to receive a verification code, paid for in cedis. You
+        VerifyGH gives you a phone number - from the US or 180+ other countries - to receive a verification code, paid for in cedis. You
         top up a wallet with Mobile Money, and we buy the number from our authorised upstream
         provider on your behalf - so you never need a foreign card or crypto.
       </>
@@ -23,8 +23,8 @@ const FAQ_ITEMS: { question: string; answer: React.ReactNode }[] = [
     question: "How does SMS verification work?",
     answer: (
       <>
-        Choose the service you are signing up to and pay its price from your wallet. A US number
-        is assigned to your order: enter it in the app and ask for a code. The SMS lands on your
+        Choose the service you are signing up to and pay its price from your wallet. A number from
+        the country you picked is assigned to your order: enter it in the app and ask for a code. The SMS lands on your
         order the moment it arrives, ready to copy.
       </>
     ),
@@ -91,7 +91,7 @@ const FAQ_ITEMS: { question: string; answer: React.ReactNode }[] = [
     question: "Is my personal phone number protected?",
     answer: (
       <>
-        Yes. You give the app our US number, not yours. Your own number is only used for your
+        Yes. You give the app our number, not yours. Your own number is only used for your
         Mobile Money top-ups, where it goes to the payment provider so it can send you the prompt.
         We never see or store your MoMo PIN.
       </>

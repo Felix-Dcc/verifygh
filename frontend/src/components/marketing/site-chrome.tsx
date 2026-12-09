@@ -209,7 +209,7 @@ export function SiteFooter({ seamless = false, night = false }: { seamless?: boo
               Verify privately. Verify simply.
             </p>
             <p className="mt-1.5 max-w-xs text-sm text-ink-muted">
-              US numbers for verification codes, paid for in cedis with Mobile Money.
+              Numbers from 180+ countries for verification codes, paid for in cedis with Mobile Money.
             </p>
           </div>
 

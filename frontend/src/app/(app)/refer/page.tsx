@@ -92,7 +92,7 @@ export default function ReferPage() {
       })
     : "";
   const message = data
-    ? `Join me on VerifyGH - US numbers for WhatsApp, Telegram, TikTok and more, paid with Mobile Money. Sign up with my code ${data.code} and get ${offer}: ${data.share_url}`
+    ? `Join me on VerifyGH - numbers from 180+ countries for WhatsApp, Telegram, TikTok and more, paid with Mobile Money. Sign up with my code ${data.code} and get ${offer}: ${data.share_url}`
     : "";
 
   async function share() {
