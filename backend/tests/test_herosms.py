@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -17,6 +18,8 @@ from apps.verification.registry import available_adapters
 pytestmark = pytest.mark.django_db
 
 KEY = "ci-herosms-key-not-real"
+#: activationEndTime is Moscow time (UTC+3); always 15 minutes ahead.
+LATER = (datetime.now(UTC) + timedelta(hours=3, minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
 
 
 class _Response:
@@ -35,7 +38,7 @@ class FakeHero:
     def __init__(self):
         self.calls: list[dict] = []
         self.number = {"activationId": "635468024", "phoneNumber": "233501234567",
-                       "activationCost": "0.45", "activationEndTime": "2026-12-09 13:20:00",
+                       "activationCost": "0.45", "activationEndTime": LATER,
                        "activationOperator": "mtn"}
         self.status = "STATUS_WAIT_CODE"
         self.prices = {"38": {"tg": {"cost": 0.45, "count": 120},
@@ -116,6 +119,7 @@ def test_the_catalogue_lists_only_our_services(hero):
 
 
 def test_an_order_never_pays_more_than_the_quoted_price(hero):
+    hero.number = {**hero.number, "activationEndTime": "2026-12-09 13:20:00"}
     order = HeroSmsProvider().create_order("telegram", "GH", "idem-1")
     buy = [c for c in hero.calls if c["action"] == "getNumberV2"][0]
     assert buy == {"api_key": KEY, "action": "getNumberV2", "service": "tg", "country": "38",
@@ -174,3 +178,10 @@ def test_the_key_never_reaches_an_error(hero, monkeypatch):
         HeroSmsProvider().get_balance()
     assert KEY not in str(failed.value) and failed.value.__cause__ is None
     assert failed.value.__suppress_context__
+
+
+def test_a_new_supplier_starts_behind_the_primary(hero):
+    from apps.catalog.services import ensure_provider_row
+
+    assert ensure_provider_row("herosms").priority == 200
+    assert ensure_provider_row("herosms").resale_authorized is False

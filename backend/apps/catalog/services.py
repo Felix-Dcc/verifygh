@@ -170,10 +170,15 @@ def ensure_provider_row(adapter_key: str) -> Provider:
     # A new real provider starts unauthorised: it can be synced and priced, but
     # nothing is sold through it until staff record its written permission.
     # The development mock needs none, and production refuses to run it.
+    # A supplier other than the primary starts behind it (priority 200, as 5SIM
+    # was set by hand in migration 0015): a cheaper newcomer must never take
+    # over the primary's countries by price alone. Staff can change it.
+    primary = adapter_key == settings.VERIFYGH["VERIFICATION_PROVIDER"]
     provider, created = Provider.objects.get_or_create(
         adapter_key=adapter_key,
         defaults={"name": adapter_key.title(), "is_enabled": True,
-                  "resale_authorized": adapter_key == "mock"},
+                  "resale_authorized": adapter_key == "mock",
+                  "priority": 100 if primary else 200},
     )
     if created:
         logger.info("provider_row_created", extra={"adapter_key": adapter_key})
