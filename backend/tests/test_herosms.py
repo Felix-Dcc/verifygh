@@ -1,0 +1,176 @@
+"""HeroSMS adapter, against a fake that answers in the SMS-Activate protocol."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+import requests
+from django.core.cache import cache
+
+from apps.catalog.models import Country, Service
+from apps.common.errors import ProviderError, ServiceUnavailable
+from apps.verification.base import ProviderOrderState
+from apps.verification.herosms import HeroSmsProvider
+from apps.verification.registry import available_adapters
+
+pytestmark = pytest.mark.django_db
+
+KEY = "ci-herosms-key-not-real"
+
+
+class _Response:
+    def __init__(self, payload, status_code=200):
+        self._payload = payload
+        self.status_code = status_code
+        self.text = payload if isinstance(payload, str) else ""
+
+    def json(self):
+        if isinstance(self._payload, str):
+            raise ValueError("not json")
+        return self._payload
+
+
+class FakeHero:
+    def __init__(self):
+        self.calls: list[dict] = []
+        self.number = {"activationId": "635468024", "phoneNumber": "233501234567",
+                       "activationCost": "0.45", "activationEndTime": "2026-12-09 13:20:00",
+                       "activationOperator": "mtn"}
+        self.status = "STATUS_WAIT_CODE"
+        self.prices = {"38": {"tg": {"cost": 0.45, "count": 120},
+                              "wa": {"cost": 1.2, "count": 0},
+                              "zz": {"cost": 0.1, "count": 9}}}   # not in our shop
+
+    def __call__(self, method, url, params=None, timeout=None):
+        self.calls.append(dict(params or {}))
+        action = params["action"]
+        if action == "getCountries":
+            return _Response({"38": {"id": 38, "eng": "Ghana", "visible": 1},
+                              "12": {"id": 12, "eng": "USA (virtual)", "visible": 1},
+                              "187": {"id": 187, "eng": "USA", "visible": 1},
+                              "16": {"id": 16, "eng": "United Kingdom", "visible": 1},
+                              "999": {"id": 999, "eng": "Atlantis", "visible": 1}})
+        if action == "getServicesList":
+            return _Response({"status": "success", "services": [
+                {"code": "tg", "name": "Telegram"}, {"code": "wa", "name": "Whatsapp"},
+                {"code": "zz", "name": "Something else"}]})
+        if action == "getPrices" and "service" in params:
+            return _Response({c: {params["service"]: s.get(params["service"])}
+                              for c, s in self.prices.items() if params["service"] in s})
+        if action == "getPrices":
+            return _Response({params["country"]: self.prices.get(params["country"], {})})
+        if action == "getNumberV2":
+            return _Response(self.number)
+        if action == "getStatus":
+            return _Response(self.status)
+        if action == "setStatus":
+            return _Response("ACCESS_CANCEL")
+        if action == "getBalance":
+            return _Response("ACCESS_BALANCE:12.50")
+        raise AssertionError(action)
+
+
+@pytest.fixture
+def hero(settings, monkeypatch):
+    cache.clear()
+    settings.PROVIDER_CREDENTIALS = {**settings.PROVIDER_CREDENTIALS,
+                                     "herosms": {"api_key": KEY}}
+    Country.objects.get_or_create(code="GH", defaults={"name": "Ghana"})
+    Country.objects.get_or_create(code="US", defaults={"name": "United States"})
+    Service.objects.get_or_create(slug="telegram", defaults={"name": "Telegram"})
+    Service.objects.get_or_create(slug="whatsapp", defaults={"name": "WhatsApp"})
+    fake = FakeHero()
+    monkeypatch.setattr("apps.verification.herosms.requests.Session.request", fake)
+    monkeypatch.setattr("apps.verification.pacing.wait_turn", lambda *a, **k: True)
+    yield fake
+    cache.clear()
+
+
+def test_it_is_registered_but_off_without_a_key(settings):
+    assert "herosms" in available_adapters()
+    settings.PROVIDER_CREDENTIALS = {**settings.PROVIDER_CREDENTIALS, "herosms": {}}
+    assert not HeroSmsProvider().is_configured
+    with pytest.raises(ServiceUnavailable):
+        HeroSmsProvider().create_order("telegram", "GH", "idem")
+
+
+def test_it_is_not_synced_without_a_key():
+    from config.celery import app
+
+    assert "sync-herosms-catalog" not in app.conf.beat_schedule
+
+
+def test_countries_are_matched_by_name_and_never_guessed(hero):
+    ids = HeroSmsProvider()._country_ids()
+    assert ids["GH"] == "38" and ids["US"] == "187"   # the real USA, not the virtual one
+    assert ids["GB"] == "16"                           # by alias
+    assert "999" not in ids.values()                   # Atlantis: skipped
+
+
+def test_the_catalogue_lists_only_our_services(hero):
+    offerings = HeroSmsProvider().get_services()
+    assert sorted((o.code, o.country_code, o.cost, o.available) for o in offerings
+                  if o.country_code == "GH") == [
+        ("telegram", "GH", Decimal("0.45"), True), ("whatsapp", "GH", Decimal("1.2"), False)]
+
+
+def test_an_order_never_pays_more_than_the_quoted_price(hero):
+    order = HeroSmsProvider().create_order("telegram", "GH", "idem-1")
+    buy = [c for c in hero.calls if c["action"] == "getNumberV2"][0]
+    assert buy == {"api_key": KEY, "action": "getNumberV2", "service": "tg", "country": "38",
+                   "maxPrice": "0.45"}
+    assert order.provider_order_id == "635468024"
+    assert order.phone_number == "+233501234567"
+    assert order.expires_at.isoformat() == "2026-12-09T10:20:00+00:00"   # Moscow -> UTC
+    assert order.state == ProviderOrderState.WAITING_FOR_CODE
+
+
+def test_a_sold_out_service_is_not_bought(hero):
+    with pytest.raises(ProviderError) as refused:
+        HeroSmsProvider().create_order("whatsapp", "GH", "idem-2")
+    assert refused.value.provider_code == "Unavailable"
+    assert not any(c["action"] == "getNumberV2" for c in hero.calls)
+
+
+@pytest.mark.parametrize("answer, code, operational", [
+    ("NO_NUMBERS", "Unavailable", False),
+    ("WRONG_MAX_PRICE:0.60", "Unavailable", False),
+    ("NO_BALANCE", "NO_BALANCE", True),
+])
+def test_a_refused_purchase_raises(hero, answer, code, operational):
+    hero.number = answer
+    with pytest.raises(ProviderError) as refused:
+        HeroSmsProvider().create_order("telegram", "GH", "idem-3")
+    assert refused.value.provider_code == code
+    assert refused.value.operational is operational
+
+
+def test_status_code_and_cancel(hero):
+    provider = HeroSmsProvider()
+    provider.create_order("telegram", "GH", "idem-4")
+    assert provider.get_order_status("635468024").state == ProviderOrderState.WAITING_FOR_CODE
+    hero.status = "STATUS_OK:52341"
+    status = provider.get_order_status("635468024")
+    assert status.state == ProviderOrderState.CODE_RECEIVED and status.code.code == "52341"
+    assert status.phone_number == "+233501234567"
+    hero.status = "STATUS_CANCEL"
+    assert provider.get_order_status("635468024").state == ProviderOrderState.CANCELLED
+    assert provider.cancel_order("635468024") is True
+    assert [c for c in hero.calls if c["action"] == "setStatus"][0]["status"] == 8
+
+
+def test_balance(hero):
+    balance = HeroSmsProvider().get_balance()
+    assert balance.available == Decimal("12.50") and balance.currency == "USD"
+
+
+def test_the_key_never_reaches_an_error(hero, monkeypatch):
+    def boom(*args, **kwargs):
+        raise requests.ConnectionError(f"https://hero-sms.com/?api_key={KEY}")
+
+    monkeypatch.setattr("apps.verification.herosms.requests.Session.request", boom)
+    with pytest.raises(ProviderError) as failed:
+        HeroSmsProvider().get_balance()
+    assert KEY not in str(failed.value) and failed.value.__cause__ is None
+    assert failed.value.__suppress_context__

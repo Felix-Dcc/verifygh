@@ -706,6 +706,13 @@ PROVIDER_CREDENTIALS = {
         "api_key": env("FIVESIM_API_KEY", ""),
         "base_url": env("FIVESIM_BASE_URL", ""),
     },
+    # Third supplier, off until HEROSMS_API_KEY is set (hero-sms.com > API).
+    # HEROSMS_CURRENCY is the currency its prices and balance are in.
+    "herosms": {
+        "api_key": env("HEROSMS_API_KEY", ""),
+        "base_url": env("HEROSMS_BASE_URL", ""),
+        "currency": env("HEROSMS_CURRENCY", "USD"),
+    },
 }
 
 PAYMENT_CREDENTIALS = {

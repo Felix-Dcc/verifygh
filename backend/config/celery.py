@@ -135,3 +135,13 @@ app.conf.beat_schedule = {
         "schedule": 60.0,
     },
 }
+
+# HeroSMS (added 9 Dec 2026) is off: synced only once its key is set, at
+# minutes 2, 12, 22... so it never runs alongside the other two syncs.
+if os.environ.get("HEROSMS_API_KEY"):
+    app.conf.beat_schedule["sync-herosms-catalog"] = {
+        "task": "apps.catalog.tasks.sync_provider_catalog",
+        "schedule": crontab(minute="2-59/10"),
+        "args": ("herosms",),
+        "options": {"soft_time_limit": 330, "time_limit": 360, "expires": 540},
+    }

@@ -21,6 +21,7 @@ from django.core.cache import cache
 from apps.common.errors import ServiceUnavailable
 from apps.verification.base import VerificationProvider
 from apps.verification.fivesim import FiveSimProvider
+from apps.verification.herosms import HeroSmsProvider
 from apps.verification.mock import MockVerificationProvider
 from apps.verification.onlinesim import OnlineSimProvider
 from apps.verification.textverified import TextVerifiedProvider
@@ -44,6 +45,9 @@ _REGISTRY: dict[str, type[VerificationProvider]] = {
     # Second supplier, added 5 Dec 2026: many countries, unauthorised until
     # staff record 5SIM's written resale permission.
     FiveSimProvider.key: FiveSimProvider,
+    # Third supplier, added 9 Dec 2026 and off: not synced without
+    # HEROSMS_API_KEY, and unauthorised until its resale permission is recorded.
+    HeroSmsProvider.key: HeroSmsProvider,
     # SMSPool and NumberOTP were built 23 Nov 2026 and removed 5 Dec 2026
     # (catalog migration 0014) without ever selling a number.
 }
