@@ -397,7 +397,8 @@ class PricingRuleSerializer(serializers.ModelSerializer):
             "id", "name", "is_active", "service", "service_slug", "service_name", "country",
             "country_code", "provider", "provider_key", "markup_type", "markup_percent",
             "markup_fixed", "payment_fee_percent", "risk_buffer_percent", "rounding",
-            "min_price", "max_price", "allow_below_cost", "priority", "created_at",
+            "min_price", "max_price", "min_profit", "min_profit_below",
+            "allow_below_cost", "priority", "created_at",
             "updated_at",
         ]
         read_only_fields = ["id", "service_slug", "service_name", "country_code",

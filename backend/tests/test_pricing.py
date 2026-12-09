@@ -256,3 +256,14 @@ def test_bulk_pricing_matches_single_pricing(catalog):
 
     for item in offerings:
         assert bulk[str(item.pk)].customer_price == quote_for_offering(item).customer_price
+
+
+def test_minimum_profit_lifts_only_prices_under_the_limit(offering, exchange_rate):
+    base = quote_for_offering(offering, rule=make_rule()).base_cost
+    rule = make_rule(min_profit=Decimal("10.00"), min_profit_below=Decimal("19.00"),
+                     payment_fee_percent=Decimal("2.00"), rounding=Rounding.CEIL_0_50)
+    quote = quote_for_offering(offering, rule=rule)
+    assert quote.customer_price - base - quote.customer_price * Decimal("0.02") >= 10
+    above = make_rule(min_profit=Decimal("10.00"), min_profit_below=base,  # already >= limit
+                      payment_fee_percent=Decimal("2.00"), rounding=Rounding.CEIL_0_50)
+    assert quote_for_offering(offering, rule=above).customer_price < quote.customer_price

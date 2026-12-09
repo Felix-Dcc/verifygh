@@ -312,6 +312,13 @@ def quote_for_offering(
     step, ceiling = _ROUNDING_STEPS.get(rule.rounding, (Decimal("0.01"), False))
     rounded = round_to(raw_price, step, ceiling=ceiling)
     calculated = min(max(rounded, quantize(rule.min_price)), quantize(rule.max_price))
+    if rule.min_profit > ZERO and (rule.min_profit_below <= ZERO
+                                   or calculated < rule.min_profit_below):
+        # Price that leaves min_profit after the provider cost and the payment fee.
+        wanted = quantize((base_cost + rule.min_profit) * HUNDRED
+                          / (HUNDRED - rule.payment_fee_percent))
+        calculated = min(max(calculated, round_to(wanted, step, ceiling=True)),
+                         quantize(rule.max_price))
 
     floor = cost_floor(base_cost, rule.payment_fee_percent)
     if calculated < floor and not rule.allow_below_cost:
@@ -385,6 +392,8 @@ def quote_for_offering(
             "rounding": rule.rounding,
             "min_price": str(rule.min_price),
             "max_price": str(rule.max_price),
+            "min_profit": str(rule.min_profit),
+            "min_profit_below": str(rule.min_profit_below),
             "allow_below_cost": rule.allow_below_cost,
             "cost_floor": str(floor),
         },

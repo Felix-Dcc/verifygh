@@ -113,6 +113,14 @@ class PricingRule(BaseModel):
     )
     min_price = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("2.00"))
     max_price = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("500.00"))
+    min_profit = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal("0.00"),
+        help_text="Least GHS kept after provider cost and payment fee. 0 = off.",
+    )
+    min_profit_below = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal("0.00"),
+        help_text="Apply the minimum profit only to prices under this. 0 = every price.",
+    )
 
     #: By default the engine never prices below cost (see engine.cost_floor).
     #: A promotion that deliberately sells at a loss must say so here.
