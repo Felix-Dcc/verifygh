@@ -881,7 +881,7 @@ def approve_replacement(issue, *, admin, reason: str, request=None) -> Verificat
     straight back.
     """
     from apps.orders.models import Order, OrderEvent, OrderStatus
-    from apps.orders.services import STATUS_LABELS, _with_room, candidate_offerings
+    from apps.orders.services import STATUS_LABELS, resolve_offering
     from apps.orders.tasks import fulfil_order_task
     from apps.pricing.engine import quote_for_offering
     from apps.verification.registry import get_provider
@@ -896,11 +896,7 @@ def approve_replacement(issue, *, admin, reason: str, request=None) -> Verificat
     original = issue.order
     # Raises if the service is no longer sold in that country, or (as
     # PLATFORM_AT_CAPACITY) if every provider selling it is full.
-    # The number that failed came from original.provider: another provider
-    # first, where one sells this service and country.
-    offering = sorted(
-        _with_room(candidate_offerings(original.service.slug, original.country.code)),
-        key=lambda o: o.provider_id == original.provider_id)[0]
+    offering = resolve_offering(original.service.slug, original.country.code)
     # A replacement is free to the customer but not to us: it is bought from
     # our provider balance like any other number. Staff see the real reason.
     from apps.funding.services import check_funding
