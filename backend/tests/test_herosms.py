@@ -53,6 +53,8 @@ class FakeHero:
                               "12": {"id": 12, "eng": "USA (virtual)", "visible": 1},
                               "187": {"id": 187, "eng": "USA", "visible": 1},
                               "16": {"id": 16, "eng": "United Kingdom", "visible": 1},
+                              "62": {"id": 62, "eng": "Turkey", "visible": 1},
+                              "13": {"id": 13, "eng": "Iran", "visible": 1},
                               "999": {"id": 999, "eng": "Atlantis", "visible": 1}})
         if action == "getServicesList":
             return _Response({"status": "success", "services": [
@@ -109,6 +111,10 @@ def test_countries_are_matched_by_name_and_never_guessed(hero):
     assert ids["GH"] == "38" and ids["US"] == "187"   # the real USA, not the virtual one
     assert ids["GB"] == "16"                           # by alias
     assert "999" not in ids.values()                   # Atlantis: skipped
+    assert ids["TR"] == "62"                           # not in our shop yet: added
+    assert "13" not in ids.values()                    # sanctioned: never sold
+    names = {c.code: c.name for c in HeroSmsProvider().get_countries()}
+    assert names["TR"] == "Turkey"
 
 
 def test_the_catalogue_lists_only_our_services(hero):

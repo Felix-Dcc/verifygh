@@ -97,6 +97,31 @@ ALIASES = {
     "unitedarabemirates": "AE", "hongkong": "HK", "taiwan": "TW",
 }
 
+#: HeroSMS countries not yet in our shop (9 Dec 2026): normalised name ->
+#: (ISO code, the name we show). Left out on purpose: sanctioned or high-risk
+#: markets (Iran, Syria, Cuba, Sudan, South Sudan, Yemen, Libya, Somalia,
+#: Eritrea, Iraq, Belarus).
+NEW_COUNTRIES = {
+    "ukraine": ("UA", "Ukraine"), "china": ("CN", "China"), "myanmar": ("MM", "Myanmar"),
+    "macao": ("MO", "Macao"), "turkey": ("TR", "Turkey"),
+    "newzealand": ("NZ", "New Zealand"), "mali": ("ML", "Mali"),
+    "papua": ("PG", "Papua New Guinea"), "timorleste": ("TL", "Timor-Leste"),
+    "zimbabwe": ("ZW", "Zimbabwe"), "salvador": ("SV", "El Salvador"),
+    "swaziland": ("SZ", "Eswatini"), "qatar": ("QA", "Qatar"), "brunei": ("BN", "Brunei"),
+    "centralafricanrepublic": ("CF", "Central African Republic"),
+    "dominica": ("DM", "Dominica"), "grenada": ("GD", "Grenada"),
+    "iceland": ("IS", "Iceland"), "niger": ("NE", "Niger"), "monaco": ("MC", "Monaco"),
+    "lebanon": ("LB", "Lebanon"), "frenchguiana": ("GF", "French Guiana"),
+    "caymanislands": ("KY", "Cayman Islands"), "switzerland": ("CH", "Switzerland"),
+    "saotomeandprincipe": ("ST", "Sao Tome and Principe"),
+    "montserrat": ("MS", "Montserrat"), "anguilla": ("AI", "Anguilla"),
+    "japan": ("JP", "Japan"), "palestine": ("PS", "Palestine"), "fiji": ("FJ", "Fiji"),
+    "singapore": ("SG", "Singapore"), "malta": ("MT", "Malta"),
+    "liechtenstein": ("LI", "Liechtenstein"), "gibraltar": ("GI", "Gibraltar"),
+    "kosovo": ("XK", "Kosovo"), "niue": ("NU", "Niue"),
+}
+NEW_COUNTRY_NAMES = dict(NEW_COUNTRIES.values())
+
 
 def _norm(name: str) -> str:
     return re.sub(r"[^a-z]", "", str(name or "").lower())
@@ -213,7 +238,8 @@ class HeroSmsProvider(VerificationProvider):
                 name = _norm(entry.get("eng"))
                 if "virtual" in name:
                     continue  # "USA (virtual)" beside the real "USA"
-                iso = ALIASES.get(name) or ours.get(name)
+                iso = (ALIASES.get(name) or ours.get(name)
+                       or NEW_COUNTRIES.get(name, (None,))[0])
                 if iso:
                     cached.setdefault(iso, str(entry.get("id")))
                 else:
@@ -283,7 +309,8 @@ class HeroSmsProvider(VerificationProvider):
         from apps.catalog.models import Country
 
         names = dict(Country.objects.values_list("code", "name"))
-        return [ProviderCountryDTO(code=iso, name=names.get(iso, iso))
+        return [ProviderCountryDTO(code=iso,
+                                   name=names.get(iso) or NEW_COUNTRY_NAMES.get(iso, iso))
                 for iso in self._country_ids()]
 
     def get_services(self, *, priority=None, time_budget=None,
