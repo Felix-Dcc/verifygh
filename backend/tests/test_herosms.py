@@ -118,6 +118,7 @@ def test_countries_are_matched_by_name_and_never_guessed(hero):
     assert "13" not in ids.values()                    # sanctioned: never sold
     names = {c.code: c.name for c in HeroSmsProvider().get_countries()}
     assert names["TR"] == "Turkey"
+    assert names["GB"] == "United Kingdom"   # alias-only: named, never shown as "GB"
 
 
 def test_every_herosms_service_is_offered_under_one_name(hero):

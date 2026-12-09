@@ -126,7 +126,13 @@ NEW_COUNTRIES = {
     "liechtenstein": ("LI", "Liechtenstein"), "gibraltar": ("GI", "Gibraltar"),
     "kosovo": ("XK", "Kosovo"), "niue": ("NU", "Niue"),
 }
-NEW_COUNTRY_NAMES = dict(NEW_COUNTRIES.values())
+NEW_COUNTRY_NAMES = {**dict(NEW_COUNTRIES.values()),
+                     # Reached through ALIASES, so they need a name of their own too.
+                     "AE": "United Arab Emirates", "CD": "DR Congo", "CI": "Ivory Coast",
+                     "KR": "South Korea", "CZ": "Czech Republic", "MK": "North Macedonia",
+                     "BA": "Bosnia and Herzegovina", "HK": "Hong Kong", "TW": "Taiwan",
+                     "VN": "Vietnam", "LA": "Laos", "MD": "Moldova", "RU": "Russia",
+                     "US": "United States", "GB": "United Kingdom"}
 
 
 def _norm(name: str) -> str:
