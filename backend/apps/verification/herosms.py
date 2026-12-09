@@ -3,8 +3,8 @@
 Built 9 Dec 2026. HeroSMS took over SMS-Activate's business and kept its API
 (the "handler_api" protocol). Its own docs page only renders in a browser,
 which we could not open, so this follows the SMS-Activate protocol as widely
-published. **Everything below is unproven against HeroSMS until the owner's
-hand-test** - see docs or the provider's API page before switching it on:
+published. Checked live on 9 Dec 2026: key, USD balance, country ids and
+service codes all as below.
 
     GET /stubs/handler_api.php?api_key=KEY&action=...
       getBalance                       ACCESS_BALANCE:12.34
@@ -84,7 +84,13 @@ SERVICES = {
     "ig": "instagram", "lf": "tiktok", "ds": "discord", "tw": "twitter",
     "vi": "viber", "wb": "wechat", "oi": "tinder", "ts": "paypal",
     "am": "amazon", "mm": "microsoft", "fu": "snapchat", "ub": "uber",
+    # Same service, another name at HeroSMS (checked against our shop, 9 Dec).
+    "pf": "plentyoffish", "vk": "vk", "me": "line", "ayz": "kimiai", "agk": "i-say",
+    "aaz": "ozansuperapp", "bwd": "fetchrewards", "hw": "alipay", "cq": "mercadolibre",
 }
+
+#: HeroSMS codes never offered: "Full rent" is a rental, not a one-time code.
+SKIPPED = {"full"}
 
 #: HeroSMS English name (normalised) -> ISO code, where it is not our name.
 ALIASES = {
@@ -256,25 +262,43 @@ class HeroSmsProvider(VerificationProvider):
         return country
 
     def _service_map(self) -> dict[str, str]:
-        """HeroSMS service code -> our slug, for services already in our shop."""
+        """HeroSMS service code -> our slug, for every HeroSMS service.
+
+        A service we already sell keeps its slug (by SERVICES, then by name);
+        any other is added to the shop under its HeroSMS name (owner's choice,
+        9 Dec 2026). SKIPPED services are never offered.
+        """
+        return {code: slug for code, (slug, _) in self._services().items()}
+
+    def _services(self) -> dict[str, tuple[str, str]]:
+        """HeroSMS service code -> (our slug, the name to show for a new service)."""
         cached = cache.get("herosms:services")
         if cached is None:
+            from django.utils.text import slugify
+
             from apps.catalog.models import Service
 
             slugs = dict(Service.objects.values_list("slug", "name"))
             by_name = {_norm(name): slug for slug, name in slugs.items()}
             by_name.update({_norm(slug): slug for slug in slugs})
-            cached = {}
+            cached, taken = {}, set()
             for entry in self._json("getServicesList").get("services") or []:
                 if not isinstance(entry, dict):
                     continue
-                code = str(entry.get("code") or "")
-                slug = SERVICES.get(code) or by_name.get(_norm(entry.get("name")))
-                if code and slug in slugs:
-                    cached[code] = slug
+                code = str(entry.get("code") or "").strip()
+                name = " ".join(str(entry.get("name") or "").split())[:80]
+                if not code or code in SKIPPED or not name:
+                    continue
+                slug = SERVICES.get(code) or by_name.get(_norm(name))
+                if slug not in slugs:
+                    slug = slugify(name)[:50] or f"herosms-{code}"
+                    if slug in taken:  # two HeroSMS services with one name
+                        slug = f"{slug}-{code}"[:64]
+                taken.add(slug)
+                cached[code] = (slug, slugs.get(slug, name))
             for code, slug in SERVICES.items():
                 if slug in slugs:
-                    cached.setdefault(code, slug)
+                    cached.setdefault(code, (slug, slugs[slug]))
             cache.set("herosms:services", cached, CATALOGUE_CACHE_SECONDS)
         return cached
 
@@ -316,7 +340,7 @@ class HeroSmsProvider(VerificationProvider):
     def get_services(self, *, priority=None, time_budget=None,
                      skip=None) -> list[ProviderServiceDTO]:
         """Every matched country's prices, one paced call per country."""
-        services = self._service_map()
+        services = self._services()
         countries = self._country_ids()
         offerings: list[ProviderServiceDTO] = []
         failed = 0
@@ -338,13 +362,13 @@ class HeroSmsProvider(VerificationProvider):
                 failed += 1
                 continue
             for code, entry in prices.items():
-                slug = services.get(code)
+                slug, name = services.get(code, (None, ""))
                 cost = _decimal(entry.get("cost")) if isinstance(entry, dict) else None
                 if not slug or cost is None:
                     continue
                 count = _count(entry.get("count"))
                 offerings.append(ProviderServiceDTO(
-                    code=slug, name=slug, country_code=iso, cost=cost, currency=self.currency,
+                    code=slug, name=name, country_code=iso, cost=cost, currency=self.currency,
                     available=count > 0, available_count=count,
                     ttl_minutes=NUMBER_LIFETIME_MINUTES))
         if countries and failed == len(countries):

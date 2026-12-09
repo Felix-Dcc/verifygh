@@ -43,7 +43,9 @@ class FakeHero:
         self.status = "STATUS_WAIT_CODE"
         self.prices = {"38": {"tg": {"cost": 0.45, "count": 120},
                               "wa": {"cost": 1.2, "count": 0},
-                              "zz": {"cost": 0.1, "count": 9}}}   # not in our shop
+                              "zz": {"cost": 0.1, "count": 9},     # not in our shop yet
+                              "full": {"cost": 9.0, "count": 9},   # a rental: never
+                              "pf": {"cost": 0.2, "count": 9}}}    # our Plenty Of Fish
 
     def __call__(self, method, url, params=None, timeout=None):
         self.calls.append(dict(params or {}))
@@ -59,7 +61,8 @@ class FakeHero:
         if action == "getServicesList":
             return _Response({"status": "success", "services": [
                 {"code": "tg", "name": "Telegram"}, {"code": "wa", "name": "Whatsapp"},
-                {"code": "zz", "name": "Something else"}]})
+                {"code": "zz", "name": "Something  else "}, {"code": "full", "name": "Full rent"},
+                {"code": "pf", "name": "pof.com"}]})
         if action == "getPrices" and "service" in params:
             return _Response({c: {params["service"]: s.get(params["service"])}
                               for c, s in self.prices.items() if params["service"] in s})
@@ -117,11 +120,16 @@ def test_countries_are_matched_by_name_and_never_guessed(hero):
     assert names["TR"] == "Turkey"
 
 
-def test_the_catalogue_lists_only_our_services(hero):
+def test_every_herosms_service_is_offered_under_one_name(hero):
+    Service.objects.get_or_create(slug="plentyoffish", defaults={"name": "Plenty Of Fish"})
     offerings = HeroSmsProvider().get_services()
-    assert sorted((o.code, o.country_code, o.cost, o.available) for o in offerings
+    assert sorted((o.code, o.name, o.cost, o.available) for o in offerings
                   if o.country_code == "GH") == [
-        ("telegram", "GH", Decimal("0.45"), True), ("whatsapp", "GH", Decimal("1.2"), False)]
+        ("plentyoffish", "Plenty Of Fish", Decimal("0.2"), True),   # a known duplicate
+        ("something-else", "Something else", Decimal("0.1"), True),  # new to our shop
+        ("telegram", "Telegram", Decimal("0.45"), True),
+        ("whatsapp", "WhatsApp", Decimal("1.2"), False)]
+    assert HeroSmsProvider()._code_for("something-else") == "zz"
 
 
 def test_an_order_never_pays_more_than_the_quoted_price(hero):
