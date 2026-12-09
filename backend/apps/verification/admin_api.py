@@ -158,7 +158,11 @@ class ProvidersView(AdminBase, APIView):
     required_permission = AdminPermission.PRICING_VIEW
 
     def get(self, request):
-        providers = Provider.objects.select_related("authorized_by").exclude(
+        from apps.verification.registry import available_adapters
+
+        # A removed adapter's row stays for its old orders, but is not listed.
+        providers = Provider.objects.select_related("authorized_by").filter(
+            adapter_key__in=available_adapters()).exclude(
             Q(adapter_key="mock") & ~Q(adapter_key=settings.VERIFYGH["VERIFICATION_PROVIDER"])
         ).order_by("priority", "name")
         return Response({

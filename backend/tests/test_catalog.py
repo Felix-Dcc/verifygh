@@ -194,7 +194,7 @@ def test_sync_refreshes_cost_and_availability(catalog):
 def test_the_registered_adapters():
     # Registered is not permission to sell: see test_textverified_primary.py for
     # the resale-authorisation gate every provider must also pass.
-    assert set(available_adapters()) == {"mock", "textverified", "onlinesim", "fivesim",
+    assert set(available_adapters()) == {"mock", "textverified", "onlinesim",
                                        "herosms"}
 
 

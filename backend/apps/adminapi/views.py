@@ -1512,7 +1512,7 @@ class AdminSystemHealthView(AdminBase, APIView):
         from apps.payments.registry import get_payment_provider
         from apps.pricing.engine import pricing_fx
         from apps.pricing.rates import latest_rate_row
-        from apps.verification.registry import get_provider
+        from apps.verification.registry import available_adapters, get_provider
 
         verification = get_provider()
         payments = get_payment_provider()
@@ -1559,7 +1559,8 @@ class AdminSystemHealthView(AdminBase, APIView):
                         "last_synced_at": provider.last_synced_at,
                         "last_sync_error": provider.last_sync_error[:200],
                     }
-                    for provider in Provider.objects.all()
+                    for provider in Provider.objects.filter(
+                        adapter_key__in=available_adapters())
                 ],
                 "unprocessed_webhooks": _unprocessed_webhooks(),
             }

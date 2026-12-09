@@ -700,12 +700,6 @@ PROVIDER_CREDENTIALS = {
         # immediate read of the order; without it we poll only.
         "webhook_secret": env("TEXTVERIFIED_WEBHOOK_SECRET", ""),
     },
-    # Second supplier. The API key from 5sim.net > Profile > API key (5SIM
-    # protocol); never logged.
-    "fivesim": {
-        "api_key": env("FIVESIM_API_KEY", ""),
-        "base_url": env("FIVESIM_BASE_URL", ""),
-    },
     # Third supplier, off until HEROSMS_API_KEY is set (hero-sms.com > API).
     # HEROSMS_CURRENCY is the currency its prices and balance are in.
     "herosms": {

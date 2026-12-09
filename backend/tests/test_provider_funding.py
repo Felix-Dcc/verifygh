@@ -1201,12 +1201,3 @@ def test_when_every_provider_is_full_nothing_is_charged(
     assert response.data["error"]["code"] == "PLATFORM_AT_CAPACITY"
     assert get_or_create_wallet(buyer).balance == before
     assert not Order.objects.filter(user=buyer).exists()
-
-
-def test_fivesim_has_no_open_order_ceiling():
-    """5SIM documents request rates, balance and rating - no count of open numbers."""
-    from apps.verification.fivesim import FiveSimProvider
-    from apps.verification.textverified import TextVerifiedProvider
-
-    assert FiveSimProvider.has_open_order_ceiling is False
-    assert TextVerifiedProvider.has_open_order_ceiling is True

@@ -54,18 +54,6 @@ app.conf.beat_schedule = {
         "task": "apps.catalog.tasks.sync_provider_catalog",
         "schedule": crontab(minute="*/10"),
     },
-    # 5SIM: every 10 minutes, like TextVerified, but each run is the whole
-    # catalogue - every country's prices and stock in ~155 public calls - so
-    # nothing is ever more than 10 minutes old. Offset by 5 minutes so the two
-    # syncs never run together.
-    "sync-fivesim-catalog": {
-        "task": "apps.catalog.tasks.sync_provider_catalog",
-        "schedule": crontab(minute="5-59/10"),
-        "args": ("fivesim",),
-        # ~152 paced calls (about 2-3 minutes) plus writing the rows: longer
-        # than the 120-second default every other task keeps.
-        "options": {"soft_time_limit": 330, "time_limit": 360, "expires": 540},
-    },
     # Our prepaid balance at each provider: read it, grade it, alert staff.
     # One getBalance call per provider every two minutes.
     "sync-provider-balances": {
