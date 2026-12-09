@@ -289,7 +289,7 @@ def resolve_offering(service_slug: str, country_code: str,
 
 #: How long after a number that got no code the customer's next try for the
 #: same service and country goes to a different provider first.
-SWITCH_PROVIDER_WINDOW = timedelta(hours=2)
+SWITCH_PROVIDER_WINDOW = timedelta(hours=5)  # owner's choice, 9 Dec 2026
 _NO_CODE_ENDINGS = {OrderStatus.EXPIRED, OrderStatus.CANCELLED, OrderStatus.REFUNDED,
                     OrderStatus.FAILED}
 
