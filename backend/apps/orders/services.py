@@ -26,6 +26,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
+from django.db.models import Count
 from django.utils import timezone
 
 from apps.audit.models import SuspicionLevel, SuspiciousActivity
@@ -301,15 +302,48 @@ def _after_a_failed_number(offerings: list[ProviderService], user) -> list[Provi
     code: the next one tries the other provider first. Only reordered, so if
     the other has no stock the first provider still serves.
     """
-    if user is None or len({o.provider_id for o in offerings}) < 2:
+    failed = _provider_that_failed(offerings, user)
+    if failed is None:
         return offerings
+    return sorted(offerings, key=lambda o: o.provider_id == failed)
+
+
+def _provider_that_failed(offerings: list[ProviderService], user):
+    """The provider whose number last got this customer no code here, or None."""
+    if user is None or len({o.provider_id for o in offerings}) < 2:
+        return None
     last = (Order.objects.filter(user=user, service=offerings[0].service,
                                  country=offerings[0].country,
                                  created_at__gte=timezone.now() - SWITCH_PROVIDER_WINDOW)
             .order_by("-created_at").only("provider_id", "status", "code_received_at").first())
     if last is None or last.code_received_at or last.status not in _NO_CODE_ENDINGS:
+        return None
+    return last.provider_id
+
+
+#: Services whose orders are shared out between providers in turn (owner's
+#: choice, 9 Dec 2026): when one provider's numbers stop getting codes, half
+#: the customers are already on the other.
+TAKE_TURNS_SERVICES = {"whatsapp", "facebook", "telegram"}
+TAKE_TURNS_WINDOW = timedelta(hours=24)
+
+
+def _take_turns(offerings: list[ProviderService], user) -> list[ProviderService]:
+    """For TAKE_TURNS_SERVICES: the provider with fewer orders here today goes first.
+
+    Fewest orders for this service and country in the last 24 hours wins, ties
+    to the usual order, so providers alternate and even out. Skipped when the
+    customer's last number here got no code: the other provider is already first.
+    """
+    if (offerings[0].service.slug not in TAKE_TURNS_SERVICES
+            or len({o.provider_id for o in offerings}) < 2
+            or _provider_that_failed(offerings, user) is not None):
         return offerings
-    return sorted(offerings, key=lambda o: o.provider_id == last.provider_id)
+    used = dict(Order.objects.filter(
+        service=offerings[0].service, country=offerings[0].country,
+        created_at__gte=timezone.now() - TAKE_TURNS_WINDOW,
+    ).values_list("provider_id").annotate(n=Count("id")))
+    return sorted(offerings, key=lambda o: used.get(o.provider_id, 0))
 
 
 def candidate_offerings(service_slug: str, country_code: str,
@@ -538,16 +572,20 @@ def purchasable_offering(service_slug: str, country_code: str,
     from apps.funding import services as funding
 
     candidates = _with_room(candidate_offerings(service_slug, country_code, options, user=user))
+    # The quote showed the first candidate's price: whoever's turn it is
+    # (_take_turns) is only bought from at or below it.
+    shown = candidates[0]
+    candidates = _take_turns(candidates, user)
     blocked: list[tuple[ProviderService, funding.FundingCheck]] = []
     last_error: ServiceUnavailable | None = None
     ceiling = None
     dearer: list = []
 
-    for index, offering in enumerate(candidates):
-        if index:
+    for offering in candidates:
+        if offering is not shown:
             try:
                 if ceiling is None:
-                    ceiling = quote_with_options(candidates[0], options).customer_price
+                    ceiling = quote_with_options(shown, options).customer_price
                 priced = quote_with_options(offering, options)
                 if priced.customer_price > ceiling:
                     dearer.append((offering, priced))
@@ -567,7 +605,7 @@ def purchasable_offering(service_slug: str, country_code: str,
         except ServiceUnavailable as exc:
             last_error = exc
             continue
-        if index:
+        if offering is not candidates[0]:
             logger.warning("order_failover", extra={
                 "from": candidates[0].provider.adapter_key,
                 "to": offering.provider.adapter_key, "service": offering.service.slug,
