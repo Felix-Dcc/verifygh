@@ -33,8 +33,8 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
             Don&apos;t give out your number. <span className="text-dawn">Use ours.</span>
           </h2>
           <p className="mt-5 text-pretty text-base leading-relaxed text-white/70">
-            Receive verification codes on a US or other foreign number, from 180+ countries,
-            without exposing your personal phone number.
+            Receive verification codes on a US number, without exposing your personal phone
+            number.
           </p>
           <ul className="mt-8 space-y-3.5">
             {POINTS.map((point) => (

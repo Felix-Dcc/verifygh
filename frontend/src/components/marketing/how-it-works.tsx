@@ -34,7 +34,7 @@ const STEPS = [
   },
   {
     title: "Get your number",
-    body: "Pay from your wallet and a number from the country you chose is assigned to your order. Enter it in the app and ask for the code.",
+    body: "Pay from your wallet and a US number is assigned to your order. Enter it in the app and ask for the code.",
   },
   {
     title: "Wait for your code",

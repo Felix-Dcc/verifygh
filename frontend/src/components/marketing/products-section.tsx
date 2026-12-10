@@ -41,8 +41,8 @@ export function ProductsSection() {
         <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Reveal className="sm:col-span-2">
             <Product
-              title="Numbers for SMS codes"
-              body={`Real numbers from the US and 180+ countries for ${data?.total ? `${data.total} services` : "hundreds of services"}. Pay in cedis, receive the code on your order.`}
+              title="US numbers for SMS codes"
+              body={`Real US numbers for ${data?.total ? `${data.total} services` : "hundreds of services"}. Pay in cedis, receive the code on your order.`}
               action={{ href: "/services", label: "Browse services" }}
             >
               <NumbersArt rows={popular.slice(0, 3)} />
