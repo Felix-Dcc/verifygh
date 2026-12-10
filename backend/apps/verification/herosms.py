@@ -41,7 +41,6 @@ from __future__ import annotations
 
 import logging
 import re
-import time
 from datetime import UTC, datetime, timedelta
 from datetime import timezone as dt_timezone
 from decimal import Decimal, InvalidOperation
@@ -69,7 +68,13 @@ logger = logging.getLogger("verifygh.provider.herosms")
 REQUEST_TIMEOUT = 20
 CATALOGUE_CACHE_SECONDS = 6 * 3600
 PRICES_CACHE_SECONDS = 60
-SYNC_TIME_BUDGET_SECONDS = 240
+#: The whole price list (every service and country, ~5 MB) in one request.
+OFFERS_TIMEOUT = 60
+#: We buy at the cheapest price tier holding at least this many numbers.
+#: HeroSMS's listed "default" price often has none left (UK Telegram: $0.35
+#: listed, 0 numbers; cheapest real $0.3868), and a purchase capped at it is
+#: refused (10 Dec 2026).
+MIN_TIER_STOCK = 20
 #: SMS-Activate numbers wait 20 minutes for a code. Used only when the order
 #: itself does not say (activationEndTime).
 NUMBER_LIFETIME_MINUTES = 20
@@ -154,6 +159,23 @@ def _count(value) -> int:
         return 0
 
 
+def _tier(offer: dict) -> tuple[Decimal | None, int]:
+    """(price we can really buy at, numbers in stock) from one offer's tiers.
+
+    `map` is price -> numbers at or under that price (cumulative).
+    """
+    counts = offer.get("counts") or {}
+    tiers = sorted((price, _count(n)) for p, n in (offer.get("map") or {}).items()
+                   if (price := _decimal(p)) is not None)
+    if not tiers:
+        return (_decimal((offer.get("prices") or {}).get("default")),
+                _count(counts.get("defaultPrice")))
+    for price, cumulative in tiers:
+        if cumulative >= MIN_TIER_STOCK:
+            return price, cumulative
+    return tiers[-1] if tiers[-1][1] > 0 else (tiers[0][0], 0)  # listed, sold out
+
+
 def _when(value) -> datetime | None:
     """"2026-12-09 10:20:00" (Moscow time in SMS-Activate's API) -> aware UTC."""
     try:
@@ -178,6 +200,7 @@ class HeroSmsProvider(VerificationProvider):
         credentials = settings.PROVIDER_CREDENTIALS.get(self.key, {})
         self.api_key = str(self.config.get("api_key") or credentials.get("api_key") or "")
         self.base_url = str(credentials.get("base_url") or self.BASE_URL)
+        self.offers_url = self.base_url.split("/stubs/")[0] + "/api/v1/activations/offers/sms"
         self.currency = str(credentials.get("currency") or "USD").upper()
         self._session = requests.Session()
 
@@ -210,7 +233,15 @@ class HeroSmsProvider(VerificationProvider):
             pacing.note_throttled(self.key)
             raise ServiceUnavailable("The verification provider is busy. Please try again shortly.",
                                      code="PROVIDER_RATE_LIMITED")
-        if response.status_code >= 400 and response.status_code != 404:
+        if response.status_code >= 400:
+            # The legacy API answers refusals (NO_NUMBERS, EARLY_CANCEL_DENIED) as
+            # {"title": ...} with a 4xx: pass them on like its plain-text codes.
+            try:
+                title = str(response.json().get("title") or "")[:40]
+            except (ValueError, AttributeError):
+                title = ""
+            if title and title not in ("BAD_KEY", "BAD_API_KEY"):
+                return title
             logger.error("herosms_http_error", extra={"operation": action,
                                                       "status": response.status_code})
             raise ProviderError("The verification provider could not complete that request.")
@@ -315,16 +346,40 @@ class HeroSmsProvider(VerificationProvider):
                 return code
         raise ProviderError("We do not offer that service from this provider.")
 
+    def _offers(self, **params) -> dict[str, dict[str, tuple[Decimal | None, int]]]:
+        """service code -> country id -> (cost, count), from HeroSMS's price tiers."""
+        if not self.is_configured:
+            raise ServiceUnavailable("Verification is temporarily unavailable.",
+                                     code="PROVIDER_NOT_CONFIGURED")
+        try:
+            response = self._session.request(
+                "GET", self.offers_url, params=params, timeout=OFFERS_TIMEOUT,
+                headers={"Authorization": f"ApiKey {self.api_key}"})
+        except requests.RequestException:
+            logger.warning("herosms_transport_error", extra={"operation": "offers"})
+            raise ProviderError("We could not reach the verification provider.") from None
+        if response.status_code in (429, 503):
+            pacing.note_throttled(self.key)
+            raise ServiceUnavailable("The verification provider is busy. Please try again shortly.",
+                                     code="PROVIDER_RATE_LIMITED")
+        try:
+            data = response.json().get("data") if response.status_code < 400 else None
+        except (ValueError, AttributeError):
+            data = None
+        if not isinstance(data, dict):
+            logger.error("herosms_http_error", extra={"operation": "offers",
+                                                      "status": response.status_code})
+            raise ProviderError("The verification provider's price list could not be read.")
+        return {str(code): {str(country): _tier(offer) for country, offer in per_country.items()
+                            if isinstance(offer, dict)}
+                for code, per_country in data.items() if isinstance(per_country, dict)}
+
     def _service_prices(self, code: str) -> dict[str, tuple[Decimal | None, int]]:
         """country id -> (cost, count) for one service: one call for every country."""
         key = f"herosms:service:{code}"
         cached = cache.get(key)
         if cached is None:
-            cached = {}
-            for country, services in self._json("getPrices", service=code).items():
-                entry = (services or {}).get(code) if isinstance(services, dict) else None
-                if isinstance(entry, dict):
-                    cached[str(country)] = (_decimal(entry.get("cost")), _count(entry.get("count")))
+            cached = self._offers(services=code).get(code, {})
             cache.set(key, cached, PRICES_CACHE_SECONDS)
         return cached
 
@@ -345,42 +400,23 @@ class HeroSmsProvider(VerificationProvider):
 
     def get_services(self, *, priority=None, time_budget=None,
                      skip=None) -> list[ProviderServiceDTO]:
-        """Every matched country's prices, one paced call per country."""
+        """Every matched service and country, from one price-list request."""
         services = self._services()
-        countries = self._country_ids()
+        country_iso = {country: iso for iso, country in self._country_ids().items()}
         offerings: list[ProviderServiceDTO] = []
-        failed = 0
-        deadline = time.monotonic() + (time_budget or SYNC_TIME_BUDGET_SECONDS)
-        for iso, country in countries.items():
-            prices = None
-            for _ in range(2):
-                if not pacing.wait_turn(self.key, deadline):
-                    break
-                try:
-                    prices = self._json("getPrices", country=country).get(country) or {}
-                    pacing.note_ok(self.key)
-                    break
-                except ServiceUnavailable:
-                    continue
-                except ProviderError:
-                    break
-            if prices is None:
-                failed += 1
+        for code, per_country in self._offers().items():
+            slug, name = services.get(code, (None, ""))
+            if not slug:
                 continue
-            for code, entry in prices.items():
-                slug, name = services.get(code, (None, ""))
-                cost = _decimal(entry.get("cost")) if isinstance(entry, dict) else None
-                if not slug or cost is None:
+            for country, (cost, count) in per_country.items():
+                iso = country_iso.get(country)
+                if not iso or cost is None:
                     continue
-                count = _count(entry.get("count"))
                 offerings.append(ProviderServiceDTO(
                     code=slug, name=name, country_code=iso, cost=cost, currency=self.currency,
                     available=count > 0, available_count=count,
                     ttl_minutes=NUMBER_LIFETIME_MINUTES))
-        if countries and failed == len(countries):
-            raise ProviderError("The verification provider's price list could not be read.")
-        logger.info("herosms_catalog_listed", extra={"offerings": len(offerings),
-                                                     "countries_failed": failed})
+        logger.info("herosms_catalog_listed", extra={"offerings": len(offerings)})
         return offerings
 
     def get_pricing(self, service_code: str, country_code: str) -> Decimal:

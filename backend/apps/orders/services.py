@@ -1389,8 +1389,9 @@ def cancel_order(order: Order, *, actor=None, reason: str = "") -> Order:
 
     if not provider_accepted:
         raise Conflict(
-            "The provider could not cancel this order. It will expire on its own if no "
-            "code arrives.",
+            "This number cannot be cancelled yet - most can be cancelled 2 minutes after "
+            "buying. Try again shortly; if no code arrives it expires and is refunded on "
+            "its own.",
             code="PROVIDER_CANCEL_REFUSED",
         )
 

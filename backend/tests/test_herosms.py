@@ -46,9 +46,23 @@ class FakeHero:
                               "zz": {"cost": 0.1, "count": 9},     # not in our shop yet
                               "full": {"cost": 9.0, "count": 9},   # a rental: never
                               "pf": {"cost": 0.2, "count": 9}}}    # our Plenty Of Fish
+        self.tiers: dict = {}
 
-    def __call__(self, method, url, params=None, timeout=None):
+    def __call__(self, method, url, params=None, timeout=None, headers=None):
         self.calls.append(dict(params or {}))
+        if url.endswith("/api/v1/activations/offers/sms"):
+            assert headers == {"Authorization": f"ApiKey {KEY}"}
+            wanted = params.get("services")
+            data: dict = {}
+            for country, services in self.prices.items():
+                for code, entry in services.items():
+                    if wanted in (None, code):
+                        data.setdefault(code, {})[country] = self.tiers.get(
+                            (code, country),
+                            {"prices": {"default": entry["cost"]},
+                             "counts": {"total": entry["count"]},
+                             "map": {str(entry["cost"]): entry["count"]}})
+            return _Response({"data": data})
         action = params["action"]
         if action == "getCountries":
             return _Response({"38": {"id": 38, "eng": "Ghana", "visible": 1},
@@ -63,11 +77,6 @@ class FakeHero:
                 {"code": "tg", "name": "Telegram"}, {"code": "wa", "name": "Whatsapp"},
                 {"code": "zz", "name": "Something  else "}, {"code": "full", "name": "Full rent"},
                 {"code": "pf", "name": "pof.com"}]})
-        if action == "getPrices" and "service" in params:
-            return _Response({c: {params["service"]: s.get(params["service"])}
-                              for c, s in self.prices.items() if params["service"] in s})
-        if action == "getPrices":
-            return _Response({params["country"]: self.prices.get(params["country"], {})})
         if action == "getNumberV2":
             return _Response(self.number)
         if action == "getStatus":
@@ -136,7 +145,7 @@ def test_every_herosms_service_is_offered_under_one_name(hero):
 def test_an_order_never_pays_more_than_the_quoted_price(hero):
     hero.number = {**hero.number, "activationEndTime": "2026-12-09 13:20:00"}
     order = HeroSmsProvider().create_order("telegram", "GH", "idem-1")
-    buy = [c for c in hero.calls if c["action"] == "getNumberV2"][0]
+    buy = [c for c in hero.calls if c.get("action") == "getNumberV2"][0]
     assert buy == {"api_key": KEY, "action": "getNumberV2", "service": "tg", "country": "38",
                    "maxPrice": "0.45"}
     assert order.provider_order_id == "635468024"
@@ -149,7 +158,7 @@ def test_a_sold_out_service_is_not_bought(hero):
     with pytest.raises(ProviderError) as refused:
         HeroSmsProvider().create_order("whatsapp", "GH", "idem-2")
     assert refused.value.provider_code == "Unavailable"
-    assert not any(c["action"] == "getNumberV2" for c in hero.calls)
+    assert not any(c.get("action") == "getNumberV2" for c in hero.calls)
 
 
 @pytest.mark.parametrize("answer, code, operational", [
@@ -176,7 +185,7 @@ def test_status_code_and_cancel(hero):
     hero.status = "STATUS_CANCEL"
     assert provider.get_order_status("635468024").state == ProviderOrderState.CANCELLED
     assert provider.cancel_order("635468024") is True
-    assert [c for c in hero.calls if c["action"] == "setStatus"][0]["status"] == 8
+    assert [c for c in hero.calls if c.get("action") == "setStatus"][0]["status"] == 8
 
 
 def test_balance(hero):
@@ -200,3 +209,33 @@ def test_a_new_supplier_starts_behind_the_primary(hero):
 
     assert ensure_provider_row("herosms").priority == 200
     assert ensure_provider_row("herosms").resale_authorized is False
+
+
+def test_the_price_is_the_cheapest_tier_with_numbers_not_the_listed_one(hero):
+    """UK Telegram, 10 Dec 2026: $0.35 listed with none left; purchases capped
+    at it were refused. The price is the first tier holding MIN_TIER_STOCK."""
+    hero.tiers[("tg", "38")] = {"prices": {"default": 0.35}, "counts": {"total": 900},
+                                "map": {"0.3868": 5, "0.3942": 743, "0.50": 900}}
+    tg = next(o for o in HeroSmsProvider().get_services()
+              if o.code == "telegram" and o.country_code == "GH")
+    assert (tg.cost, tg.available_count) == (Decimal("0.3942"), 743)
+    HeroSmsProvider().create_order("telegram", "GH", "k-tier")
+    assert hero.calls[-1]["maxPrice"] == "0.3942"
+
+
+def test_a_json_refusal_reads_like_the_plain_text_codes(hero, monkeypatch):
+    hero.number = None
+    real = hero.__call__
+
+    def refuse(session, method, url, params=None, timeout=None, headers=None):
+        if params and params.get("action") == "getNumberV2":
+            return _Response({"title": "NO_NUMBERS", "details": "Try Later"}, status_code=404)
+        if params and params.get("action") == "setStatus":
+            return _Response({"title": "EARLY_CANCEL_DENIED"}, status_code=409)
+        return real(method, url, params=params, timeout=timeout, headers=headers)
+
+    monkeypatch.setattr("apps.verification.herosms.requests.Session.request", refuse)
+    with pytest.raises(ProviderError) as refused:
+        HeroSmsProvider().create_order("telegram", "GH", "k-json")
+    assert refused.value.provider_code == "Unavailable"
+    assert HeroSmsProvider().cancel_order("635468024") is False
