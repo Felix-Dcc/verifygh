@@ -131,6 +131,10 @@ NEW_COUNTRIES = {
     "liechtenstein": ("LI", "Liechtenstein"), "gibraltar": ("GI", "Gibraltar"),
     "kosovo": ("XK", "Kosovo"), "niue": ("NU", "Niue"),
 }
+#: Never sold from HeroSMS. Canada: almost no real SIMs (WhatsApp 2 of 91,950,
+#: Facebook 14 of 202,075) and no codes arrived; owner's call, 10 Dec 2026.
+NOT_SOLD = {"CA"}
+
 NEW_COUNTRY_NAMES = {**dict(NEW_COUNTRIES.values()),
                      # Reached through ALIASES, so they need a name of their own too.
                      "AE": "United Arab Emirates", "CD": "DR Congo", "CI": "Ivory Coast",
@@ -283,8 +287,10 @@ class HeroSmsProvider(VerificationProvider):
                     continue  # "USA (virtual)" beside the real "USA"
                 iso = (ALIASES.get(name) or ours.get(name)
                        or NEW_COUNTRIES.get(name, (None,))[0])
-                if iso:
+                if iso and iso not in NOT_SOLD:
                     cached.setdefault(iso, str(entry.get("id")))
+                elif iso:
+                    continue
                 else:
                     unmatched += 1
             logger.info("herosms_countries", extra={"matched": len(cached),
