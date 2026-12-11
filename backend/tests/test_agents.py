@@ -188,7 +188,7 @@ def test_changing_the_rate_leaves_what_was_already_earned(agent, staff, customer
         Decimal("0.01"))
     assert mine(other_user)["earned"] == str(expected)
     assert staff.patch(f"/api/v1/admin/agents/{agent.pk}/",
-                       {"commission_percent": "60"}, format="json").status_code == 400
+                       {"commission_percent": "101"}, format="json").status_code == 400
 
 
 # ---------------------------------------------------------------------------

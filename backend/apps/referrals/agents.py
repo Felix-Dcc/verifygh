@@ -142,8 +142,8 @@ def totals(agent: Agent) -> dict:
 
 def _check_percent(percent) -> Decimal:
     percent = quantize(percent)
-    if percent < ZERO or percent > Decimal("50.00"):
-        raise ValidationFailed("Commission must be between 0% and 50%.")
+    if percent < ZERO or percent > Decimal("100.00"):
+        raise ValidationFailed("Commission must be between 0% and 100%.")
     return percent
 
 

@@ -385,7 +385,7 @@ class Agent(BaseModel):
         constraints = [
             models.CheckConstraint(
                 check=Q(commission_percent__gte=Decimal("0.00"))
-                & Q(commission_percent__lte=Decimal("50.00")),
+                & Q(commission_percent__lte=Decimal("100.00")),
                 name="agent_commission_percent_range",
             ),
         ]
