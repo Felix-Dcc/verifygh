@@ -94,6 +94,11 @@ def mine(other_user) -> dict:
     return sign_in(other_user, "Correct-Horse-Battery-2").get("/api/v1/referrals/agent/").data
 
 
+def profit(order) -> Decimal:
+    """Gross profit on a fully cash-paid order: price less provider cost in GHS."""
+    return order.price - order.provider_cost * order.exchange_rate
+
+
 def five_percent(amount) -> Decimal:
     return (Decimal(amount) * Decimal("0.05")).quantize(Decimal("0.01"))
 
@@ -110,7 +115,7 @@ def test_a_referred_customers_purchase_earns_the_agent_five_percent(
     page = mine(other_user)
     assert page["is_agent"] is True
     assert page["commission_percent"] == "5.00"
-    assert page["earned"] == page["balance"] == str(five_percent(order.cash_amount))
+    assert page["earned"] == page["balance"] == str(five_percent(profit(order)))
     assert page["sales"] == 1 and page["customers"] == 1
     row = page["commissions"][0]
     assert row["reference"] == order.reference
@@ -125,9 +130,17 @@ def test_a_rental_earns_commission_too(agent, customer, user, other_user):
     Rental.objects.create(
         reference="RNT-TEST1", user=user, provider=Provider.objects.first(),
         provider_service_name="whatsapp", days=7, price=Decimal("60.00"),
-        cash_amount=Decimal("60.00"), status=RentalStatus.ACTIVE, idempotency_key="r1",
+        cash_amount=Decimal("60.00"), provider_cost=Decimal("2.00"), exchange_rate=Decimal("10"),
+        status=RentalStatus.ACTIVE, idempotency_key="r1",
     )
-    assert mine(other_user)["earned"] == "3.00"
+    assert mine(other_user)["earned"] == "2.00"  # 5% of the 40.00 profit
+
+
+def test_at_100_percent_the_agent_gets_the_whole_profit(agent, staff, customer, other_user):
+    staff.patch(f"/api/v1/admin/agents/{agent.pk}/", {"commission_percent": "100"}, format="json")
+    order = buy(customer)
+    assert profit(order) > 0
+    assert mine(other_user)["earned"] == str(profit(order).quantize(Decimal("0.01")))
 
 
 def test_a_refunded_sale_takes_its_commission_back(agent, customer, other_user):
@@ -174,7 +187,7 @@ def test_a_paused_agent_earns_nothing_until_resumed(agent, staff, customer, othe
     assert staff.patch(url, {"is_active": True}, format="json").status_code == 200
     assert mine(other_user)["earned"] == "0.00"
     order = buy(customer)
-    assert mine(other_user)["earned"] == str(five_percent(order.cash_amount))
+    assert mine(other_user)["earned"] == str(five_percent(profit(order)))
 
 
 def test_changing_the_rate_leaves_what_was_already_earned(agent, staff, customer, other_user):
@@ -184,7 +197,7 @@ def test_changing_the_rate_leaves_what_was_already_earned(agent, staff, customer
     assert response.status_code == 200, response.data
     second = buy(customer)
 
-    expected = five_percent(first.cash_amount) + (second.cash_amount * Decimal("0.10")).quantize(
+    expected = five_percent(profit(first)) + (profit(second) * Decimal("0.10")).quantize(
         Decimal("0.01"))
     assert mine(other_user)["earned"] == str(expected)
     assert staff.patch(f"/api/v1/admin/agents/{agent.pk}/",
@@ -198,7 +211,7 @@ def test_changing_the_rate_leaves_what_was_already_earned(agent, staff, customer
 
 def test_a_payout_reduces_what_is_owed_and_cannot_exceed_it(agent, staff, customer, other_user):
     order = buy(customer)
-    owed = five_percent(order.cash_amount)
+    owed = five_percent(profit(order))
     url = f"/api/v1/admin/agents/{agent.pk}/payouts/"
 
     too_much = staff.post(url, {"amount": str(owed + Decimal("0.01")), "reference": "MOMO-1"},

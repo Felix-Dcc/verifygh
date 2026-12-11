@@ -72,7 +72,7 @@ export default function AgentPage() {
       <div>
         <h1 className="text-title text-ink">Agent</h1>
         <p className="mt-1 text-sm text-ink-muted">
-          You earn {rate}% of what your customers pay for numbers. A purchase that is refunded
+          You earn {rate}% of our profit on every number your customers buy. A purchase that is refunded
           earns nothing, and promotional credit does not count.
         </p>
       </div>

@@ -1,4 +1,5 @@
-"""Agents: cash commission on what an agent's referred customers buy.
+"""Agents: cash commission - a share of the gross profit on what an agent's
+referred customers buy.
 
 Commission is never written from inside a purchase or a refund. `sync` reads
 the sales that already exist and brings the commission rows up to date: a row
@@ -99,7 +100,8 @@ def sync(agent: Agent) -> None:
             standing.filter(**{f"{buyer}__in": customers},
                             created_at__gte=agent.active_since, cash_amount__gt=ZERO)
             .exclude(pk__in=AgentCommission.objects.filter(kind=kind).values("source_id"))
-            .values_list("pk", f"{buyer}_id", reference, "cash_amount")
+            .values_list("pk", f"{buyer}_id", reference, "cash_amount", "price",
+                         "provider_cost", "exchange_rate")
         )
         AgentCommission.objects.bulk_create(
             [
@@ -107,14 +109,27 @@ def sync(agent: Agent) -> None:
                     agent=agent, customer_id=customer_id, kind=kind, source_id=pk,
                     source_reference=source_reference, base_amount=cash,
                     percent=agent.commission_percent,
-                    amount=quantize(cash * agent.commission_percent / Decimal("100")),
+                    amount=quantize(_profit(cash, price, cost, rate)
+                                    * agent.commission_percent / Decimal("100")),
                 )
-                for pk, customer_id, source_reference, cash in new_sales
+                for pk, customer_id, source_reference, cash, price, cost, rate in new_sales
             ],
             # Two syncs at once would each see the sale as new; the constraint
             # keeps one row.
             ignore_conflicts=True,
         )
+
+
+def _profit(cash, price, cost, rate) -> Decimal:
+    """Gross profit (price less provider cost in GHS) on the cash-paid part of a sale.
+
+    Promotional credit earns nothing, so a sale paid partly with it earns the
+    cash share of the profit. A sale at a loss earns nothing.
+    """
+    if not price:
+        return ZERO
+    profit = (price - cost * rate) * cash / price
+    return max(profit, ZERO)
 
 
 def sync_all() -> None:
@@ -172,7 +187,7 @@ def register(*, user, percent=None, payout_details: str = "", admin, request=Non
         after={"user": str(user.pk), "commission_percent": str(percent)}, request=request,
     )
     _tell(user, "You are now a VerifyGH agent",
-          f"You earn {percent}% of what your customers pay for numbers. Share your link "
+          f"You earn {percent}% of our profit on every number your customers buy. Share your link "
           "from the Agent page.")
     return agent
 
