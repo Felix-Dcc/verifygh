@@ -95,6 +95,8 @@ export const metadata: Metadata = {
     "GH₵",
   ],
   robots: { index: true, follow: true },
+  // Bing Webmaster Tools ownership; must stay for the site to remain verified.
+  verification: { other: { "msvalidate.01": "7937D4A44201C24410DC53FEC1217E26" } },
   formatDetection: { telephone: false },
 };
 
