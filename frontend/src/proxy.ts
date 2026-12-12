@@ -60,9 +60,10 @@ function buildCsp(nonce: string): string {
     // Brandfetch's CDN serves the official logos staff matched in Admin >
     // Logos, which its terms require be loaded straight from it. Images only:
     // nothing from it can run.
-    "img-src": ["'self'", "data:", "blob:", api, "https://cdn.brandfetch.io"].filter(Boolean),
+    "img-src": ["'self'", "data:", "blob:", api, "https://cdn.brandfetch.io", "https://*.clarity.ms", "https://c.bing.com"].filter(Boolean),
     "font-src": ["'self'", "data:"],
-    "connect-src": ["'self'", api, ...(isDev ? ["ws:", "wss:"] : [])].filter(Boolean),
+    // Microsoft Clarity, on public pages only (components/marketing/site-chrome.tsx).
+    "connect-src": ["'self'", api, "https://*.clarity.ms", ...(isDev ? ["ws:", "wss:"] : [])].filter(Boolean),
     "form-action": ["'self'"],
     // Clickjacking: this app moves money, so it is never framed.
     "frame-ancestors": ["'none'"],

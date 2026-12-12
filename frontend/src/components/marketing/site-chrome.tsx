@@ -253,6 +253,38 @@ export function SiteFooter({ seamless = false, night = false }: { seamless?: boo
           </p>
         </div>
       </div>
+      <Clarity />
     </footer>
   );
+}
+
+/**
+ * Microsoft Clarity (heatmaps and session recordings), on the public pages only:
+ * it starts when a page with this footer mounts and stops when the visitor moves
+ * on to a signed-in screen, so balances and codes are never recorded. The
+ * project is also set to Strict masking.
+ */
+const CLARITY_ID = "zrwqz7bdci";
+
+type ClarityFn = ((...args: unknown[]) => void) & { q?: unknown[][] };
+
+function Clarity() {
+  React.useEffect(() => {
+    if (process.env.NODE_ENV !== "production") return;
+    const w = window as unknown as { clarity?: ClarityFn };
+    if (w.clarity) {
+      w.clarity("start");
+    } else {
+      const queue: ClarityFn = (...args) => {
+        (queue.q = queue.q || []).push(args);
+      };
+      w.clarity = queue;
+      const script = document.createElement("script");
+      script.async = true;
+      script.src = `https://www.clarity.ms/tag/${CLARITY_ID}`;
+      document.head.appendChild(script);
+    }
+    return () => w.clarity?.("stop");
+  }, []);
+  return null;
 }
