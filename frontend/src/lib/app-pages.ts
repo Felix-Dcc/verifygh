@@ -206,6 +206,167 @@ export const APP_PAGES: AppPage[] = [
       a: "Yes. Twitter is now called X, and it is the same account.",
     },
   },
+  {
+    slug: "imo",
+    name: "imo",
+    purpose: "create an imo account for free calls and chats",
+    about: [
+      "imo is one of the most used calling apps in Ghana, especially for video calls with family abroad. A second imo account on a US number keeps business or overseas contacts separate from the people who have your Ghana number.",
+      "imo checks the number with a one-time SMS code when you sign up, so the number only has to receive that one message."
+    ],
+    tips: [
+      "When imo offers a call to verify, choose SMS instead. These numbers cannot take calls."
+    ],
+    faq: {
+      q: "Can I make calls on imo with this number?",
+      a: "Yes. Once the account is verified, imo calls and chats run over the internet, not over the number."
+    }
+  },
+  {
+    slug: "viber",
+    name: "Viber",
+    purpose: "create a Viber account",
+    about: [
+      "Viber is popular for group chats and cheap calls to family abroad. Registering a second Viber with a US number keeps a work or selling account apart from your personal one in Ghana.",
+      "Viber sends an activation code by SMS when you register on a phone. After that, the account works over the internet."
+    ],
+    tips: [
+      "If Viber tries to call you with the code, wait for the SMS option instead. These numbers cannot take calls."
+    ],
+    faq: {
+      q: "Can I use Viber on my computer too?",
+      a: "Yes. Once the phone account is active, scan the QR code in Viber for Desktop to link it."
+    }
+  },
+  {
+    slug: "wechat",
+    name: "WeChat",
+    purpose: "register a WeChat account",
+    about: [
+      "Traders in Ghana who buy goods from China often need WeChat to talk to suppliers, agents and shipping companies. A US number lets you register WeChat without using your Ghana line.",
+      "WeChat may also ask an existing WeChat user to scan a QR code to approve your new account. Ask a friend or your supplier to help with that step."
+    ],
+    tips: [
+      "WeChat often asks a friend who already uses WeChat to approve a new account. Have one ready before you buy the number.",
+      "Add your email to the account straight after, so you can sign in without an SMS later."
+    ],
+    faq: {
+      q: "Can I use it for WeChat Pay?",
+      a: "The number verifies your WeChat account. WeChat Pay has its own identity checks, which a phone number alone does not pass."
+    }
+  },
+  {
+    slug: "openai",
+    name: "ChatGPT",
+    purpose: "verify a ChatGPT or OpenAI account",
+    about: [
+      "Students, writers and businesses in Ghana use ChatGPT every day, and OpenAI sometimes asks for a phone number when you sign up or use the developer platform. A US number lets you finish that check without using your personal number.",
+      "The number only receives OpenAI's verification SMS. Your account still signs in with your email or Google account afterwards."
+    ],
+    tips: [
+      "Sign up with your email or Google account first. Enter the number only when OpenAI asks for phone verification."
+    ],
+    faq: {
+      q: "Does it work for the OpenAI API platform?",
+      a: "Yes. The platform verifies a phone number the same way, with an SMS code."
+    }
+  },
+  {
+    slug: "microsoft",
+    name: "Outlook and Microsoft",
+    purpose: "create an Outlook, Hotmail or Microsoft account",
+    about: [
+      "A Microsoft account gives you Outlook email, Teams, OneDrive and Office, which many schools and offices in Ghana use. Microsoft often asks for a phone number to finish the sign-up.",
+      "A US number receives that one code, and you can add your own recovery email afterwards."
+    ],
+    tips: [
+      "Add a recovery email or the Microsoft Authenticator app to the account straight away, so you are not relying on this number later."
+    ],
+    faq: {
+      q: "Does it work for Microsoft Teams and Xbox?",
+      a: "Yes. They use your Microsoft account, so verifying the account is all they need."
+    }
+  },
+  {
+    slug: "yahoo",
+    name: "Yahoo Mail",
+    purpose: "create a Yahoo Mail account",
+    about: [
+      "Yahoo Mail is still used in Ghana for business email and older accounts, and Yahoo asks for a phone number before it creates a new account. A US number lets you finish that step without reusing your own number.",
+      "The number only receives Yahoo's sign-up code. Add a recovery email afterwards so the account stays yours."
+    ],
+    tips: [
+      "If Yahoo says the number cannot be used, cancel for a full refund and try a new number."
+    ],
+    faq: {
+      q: "Can I use it for an existing Yahoo account?",
+      a: "Yes, if Yahoo asks you to add or confirm a phone number by SMS."
+    }
+  },
+  {
+    slug: "apple",
+    name: "Apple ID",
+    purpose: "create or verify an Apple ID",
+    about: [
+      "iPhone users in Ghana sometimes want a second Apple ID, for example a US Apple ID to download apps that are not in the Ghana App Store. Apple asks for a phone number to finish creating the account.",
+      "A US number receives Apple's verification code. Afterwards, add a trusted number or device you control for two-factor authentication."
+    ],
+    tips: [
+      "Apple uses your phone number for two-factor sign-in. Add your own trusted number or device straight after, or you may be locked out later."
+    ],
+    faq: {
+      q: "Can I use it to change my App Store country?",
+      a: "A US Apple ID needs a US phone number to create. Changing the store country also needs a payment method or balance for that country."
+    }
+  },
+  {
+    slug: "amazon",
+    name: "Amazon",
+    purpose: "create or verify an Amazon account",
+    about: [
+      "People in Ghana shop on Amazon US and ship through forwarding companies, and Amazon asks for a phone number when you create an account or sign in from a new device. A US number keeps the account consistent with US shopping.",
+      "The number receives Amazon's one-time code. Add an authenticator app afterwards so you can always sign in."
+    ],
+    tips: [
+      "Turn on two-step verification with an authenticator app (Your Account → Login & security), so you are not relying on this number later."
+    ],
+    faq: {
+      q: "Can I use it for Amazon Seller Central?",
+      a: "Seller accounts have their own identity checks. The number verifies the phone step only."
+    }
+  },
+  {
+    slug: "threads",
+    name: "Threads",
+    purpose: "verify a Threads account",
+    about: [
+      "Threads runs on your Instagram account, and Meta may ask for a phone number when you set it up or after a security check. A US number lets you pass that step without putting your personal number on the account.",
+      "Verify the Instagram account first, then open Threads with the same login."
+    ],
+    tips: [
+      "Threads signs in with Instagram. If Instagram is already verified, Threads usually does not ask again."
+    ],
+    faq: {
+      q: "Do I need a separate number for Threads and Instagram?",
+      a: "No. Threads uses your Instagram account, so one verified number covers both."
+    }
+  },
+  {
+    slug: "reddit",
+    name: "Reddit",
+    purpose: "verify a Reddit account",
+    about: [
+      "Some Reddit communities only let in members whose account is verified, and Reddit can ask for a phone number after unusual activity. A US number lets you pass that check without linking your Ghana number.",
+      "Reddit sends one SMS code. Add your email to the account too, so you can recover it later."
+    ],
+    tips: [
+      "Add and confirm your email on the account as well, so you can always reset your password."
+    ],
+    faq: {
+      q: "Why does Reddit ask for my phone number?",
+      a: "Reddit uses it to cut spam. Verifying a phone helps your posts and comments get through."
+    }
+  },
 ];
 
 export const appPage = (slug: string) => APP_PAGES.find((page) => page.slug === slug);
