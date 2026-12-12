@@ -96,14 +96,16 @@ const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_ORIGIN ?? "";
  * is indistinguishable from a wrong password. Send them to the real domain
  * before they get that far.
  *
- * Matched by suffix, not by "anything that is not the canonical host": the
- * apex domain is served directly and works, and Railway's health check arrives
- * on a hostname of its own that must get a 200, not a redirect.
+ * Matched by name, not by "anything that is not the canonical host": a health
+ * check arriving on a hostname of its own must get a 200, not a redirect.
  */
 function legacyHostRedirect(request: NextRequest): NextResponse | null {
   if (!SITE_ORIGIN) return null;
   const host = (request.headers.get("host") ?? "").split(":")[0].toLowerCase();
-  if (!host.endsWith(".up.railway.app") && !host.endsWith(".onrender.com")) return null;
+  // The bare domain too: serving the same pages on two hosts splits them in Google.
+  const bare = new URL(SITE_ORIGIN).hostname.replace(/^www\./, "");
+  const apex = host === bare && `www.${bare}` === new URL(SITE_ORIGIN).hostname;
+  if (!apex && !host.endsWith(".up.railway.app") && !host.endsWith(".onrender.com")) return null;
 
   const target = new URL(request.nextUrl.pathname + request.nextUrl.search, SITE_ORIGIN);
   // 308 keeps the method, and browsers remember it.

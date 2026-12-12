@@ -102,6 +102,17 @@ export default async function AppNumberPage({ params }: { params: Promise<{ slug
             </div>
           </section>
 
+          <section aria-labelledby="why">
+            <h2 id="why" className="text-heading text-ink">
+              Why people in Ghana use a US number for {page.name}
+            </h2>
+            <div className="mt-3 space-y-3 text-ink-soft">
+              {page.about.map((text) => (
+                <p key={text}>{text}</p>
+              ))}
+            </div>
+          </section>
+
           <section aria-labelledby="how">
             <h2 id="how" className="text-heading text-ink">
               How it works
