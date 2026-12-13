@@ -133,13 +133,11 @@ def test_countries_are_matched_by_name_and_never_guessed(hero):
     assert names["GB"] == "United Kingdom"   # alias-only: named, never shown as "GB"
 
 
-def test_every_herosms_service_is_offered_under_one_name(hero):
+def test_only_whatsapp_telegram_and_facebook_are_offered(hero):
     Service.objects.get_or_create(slug="plentyoffish", defaults={"name": "Plenty Of Fish"})
     offerings = HeroSmsProvider().get_services()
     assert sorted((o.code, o.name, o.cost, o.available) for o in offerings
                   if o.country_code == "GH") == [
-        ("plentyoffish", "Plenty Of Fish", Decimal("0.2"), True),   # a known duplicate
-        ("something-else", "Something else", Decimal("0.1"), True),  # new to our shop
         ("telegram", "Telegram", Decimal("0.45"), True),
         ("whatsapp", "WhatsApp", Decimal("1.2"), False)]
     assert HeroSmsProvider()._code_for("something-else") == "zz"

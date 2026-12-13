@@ -134,6 +134,9 @@ NEW_COUNTRIES = {
 #: Never sold from HeroSMS. Canada: almost no real SIMs (WhatsApp 2 of 91,950,
 #: Facebook 14 of 202,075) and no codes arrived; owner's call, 10 Dec 2026.
 NOT_SOLD = {"CA"}
+#: The only services sold from HeroSMS: the shop's top three, where its numbers
+#: did deliver (owner, 13 Dec 2026, after a pause for no codes on the rest).
+SOLD_SERVICES = {"whatsapp", "telegram", "facebook"}
 
 NEW_COUNTRY_NAMES = {**dict(NEW_COUNTRIES.values()),
                      # Reached through ALIASES, so they need a name of their own too.
@@ -412,7 +415,7 @@ class HeroSmsProvider(VerificationProvider):
         offerings: list[ProviderServiceDTO] = []
         for code, per_country in self._offers().items():
             slug, name = services.get(code, (None, ""))
-            if not slug:
+            if slug not in SOLD_SERVICES:
                 continue
             for country, (cost, count) in per_country.items():
                 iso = country_iso.get(country)
