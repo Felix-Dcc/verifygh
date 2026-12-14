@@ -64,6 +64,9 @@ PROMPT_SENT = "TR099"
 OTP_SENT = "TP14"
 OTP_ACCEPTED = "TP17"
 OTP_WRONG = "TP15"  # seen in the sandbox; not in the published code list
+#: Refusals that are about our Moolre account, not the code the customer typed.
+#: UP02 "Merchant Account Setup Incomplete" took every top-up down on 14 Dec 2026.
+ACCOUNT_REFUSALS = {"UP02"}
 
 #: The status endpoint's data.txstatus.
 TX_SUCCESS, TX_PENDING, TX_FAILED = 1, 0, 2
@@ -222,11 +225,14 @@ class MoolreProvider(PaymentProvider):
         code = self._code(verified)
         if code == PROMPT_SENT and self._ok(verified):
             return self._from_collect(verified, payment.reference, payment.amount)
+        if code in ACCOUNT_REFUSALS:
+            raise self._refuse(verified, "otp", reference)
         if not (self._ok(verified) and code == OTP_ACCEPTED):
             logger.info("moolre_otp_refused", extra={"reference": reference,
                                                      "provider_code": code[:20]})
             error = ProviderError("That code was not accepted.")
             error.provider_code = code
+            error.wrong_code = True
             raise error
         logger.info("moolre_otp_accepted", extra={"reference": reference})
         return self._from_collect(self._collect(**common), payment.reference, payment.amount)

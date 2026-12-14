@@ -258,3 +258,17 @@ def test_a_status_answer_for_another_payment_is_refused(moolre, monkeypatch):
 def test_the_deposit_form_warns_about_the_network_fee(moolre, api):
     note = api.get("/api/v1/payments/options/").data["fee_note"]
     assert "1%" in note and "full amount" in note
+
+
+def test_an_account_refusal_after_a_right_code_is_not_called_a_wrong_code(moolre, user,
+                                                                          monkeypatch):
+    moolre.first_time.add("0241234567")
+    payment = deposit(user)
+    refused = {"status": 0, "code": "UP02", "message": "Merchant Account Setup Incomplete"}
+    monkeypatch.setattr(moolre, "collect", lambda body: refused)
+    with pytest.raises(ValidationFailed) as raised:
+        submit_deposit_otp(user=user, reference=payment.reference, otp=CODE)
+    assert raised.value.code == "PAYMENT_UNAVAILABLE"
+    assert "Merchant" not in str(raised.value)
+    payment.refresh_from_db()
+    assert payment.status == PaymentStatus.FAILED

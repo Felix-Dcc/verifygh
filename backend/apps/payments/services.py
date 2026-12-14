@@ -345,7 +345,21 @@ def submit_deposit_otp(*, user, reference: str, otp: str) -> Payment:
 
     try:
         charge = provider.submit_otp(reference=provider_reference, otp=digits)
-    except ProviderError:
+    except ProviderError as exc:
+        # Moolre marks a wrong code; any other refusal after the code is not one.
+        if not getattr(exc, "wrong_code", payment.provider != "moolre"):
+            # The code was fine; the provider refused the payment itself. Telling
+            # the customer to retype a correct code (14 Dec 2026) helped nobody.
+            now = timezone.now()
+            Payment.objects.filter(pk=payment.pk, status=PaymentStatus.OTP_REQUIRED).update(
+                status=PaymentStatus.FAILED, completed_at=now, updated_at=now,
+                failure_reason="The payment provider refused the payment after the code.")
+            logger.warning("deposit_refused_after_otp", extra={"reference": payment.reference})
+            raise ValidationFailed(
+                "Top-ups are not going through right now. No money was taken from your "
+                "account. Please try again later.",
+                code="PAYMENT_UNAVAILABLE",
+            ) from None
         logger.warning("deposit_otp_rejected", extra={"reference": payment.reference})
         remaining = max(MAX_OTP_ATTEMPTS - attempt, 0)
         raise ValidationFailed(

@@ -33,6 +33,7 @@ export function OtpStep({
   const [code, setCode] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState("");
+  const [errorTitle, setErrorTitle] = React.useState("That code was not accepted");
   const [attemptsLeft, setAttemptsLeft] = React.useState<number | null>(null);
 
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -55,6 +56,11 @@ export function OtpStep({
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
+        setErrorTitle(
+          err.code === "PAYMENT_UNAVAILABLE"
+            ? "Top-up not completed"
+            : "That code was not accepted",
+        );
         const remaining = err.details?.attempts_remaining;
         setAttemptsLeft(typeof remaining === "number" ? remaining : null);
       } else {
@@ -98,7 +104,7 @@ export function OtpStep({
 
         <form onSubmit={onSubmit} className="mt-6 w-full max-w-xs">
           {error ? (
-            <Alert tone="danger" title="That code was not accepted" className="mb-4 text-left">
+            <Alert tone="danger" title={errorTitle} className="mb-4 text-left">
               {error}
               {attemptsLeft !== null && attemptsLeft > 0 ? (
                 <>
