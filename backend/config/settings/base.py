@@ -716,12 +716,13 @@ PAYMENT_CREDENTIALS = {
         "base_url": env("PAYSTACK_BASE_URL", "https://api.paystack.co"),
     },
     "hubtel": {
+        # Dashboard > API keys > Payments: the API ID and API key (Basic auth),
+        # and the POS Sales collection account number the money lands in.
         "client_id": env("HUBTEL_CLIENT_ID", ""),
         "client_secret": env("HUBTEL_CLIENT_SECRET", ""),
-        # Hubtel identifies the merchant account the money lands in; the
-        # documentation will say whether it belongs in the path or the body.
         "merchant_account": env("HUBTEL_MERCHANT_ACCOUNT", ""),
-        "base_url": env("HUBTEL_BASE_URL", ""),
+        "callback_url": env("HUBTEL_CALLBACK_URL",
+                            "https://api.getverifygh.com/api/v1/payments/webhooks/hubtel/"),
     },
     "moolre": {
         # The username shown in the Moolre dashboard (X-API-USER) and the

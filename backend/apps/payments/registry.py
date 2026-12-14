@@ -32,8 +32,6 @@ _REGISTRY: dict[str, type[PaymentProvider]] = {
     # Never selected as PAYMENT_PROVIDER: it answers the sweeps for manual
     # top-ups, which staff settle by hand.
     ManualDepositProvider.key: ManualDepositProvider,
-    # Registered so it can be selected and tested, but its endpoints are blank
-    # until the official documentation is in hand - see hubtel.py.
     HubtelProvider.key: HubtelProvider,
 }
 

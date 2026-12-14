@@ -99,10 +99,9 @@ UNSAFE = [
     ("short jwt key", {"JWT_SIGNING_KEY": "k" * 20}, "JWT_SIGNING_KEY must be at least"),
     ("jwt key reused", {"JWT_SIGNING_KEY": "s" * 64}, "must differ"),
     ("mock payments", {"PAYMENT_PROVIDER": "mock"}, "PAYMENT_PROVIDER=mock"),
-    # An adapter whose endpoints are still blank cannot take a cedi. Booting
-    # with it selected would look healthy while every deposit failed.
-    ("unimplemented provider", {"PAYMENT_PROVIDER": "hubtel", "PAYSTACK_SECRET_KEY": None},
-     "is not implemented"),
+    # Hubtel without its keys would look healthy while every deposit failed.
+    ("hubtel without keys", {"PAYMENT_PROVIDER": "hubtel", "PAYSTACK_SECRET_KEY": None},
+     "HUBTEL_CLIENT_ID is required"),
     ("unknown provider", {"PAYMENT_PROVIDER": "wakanda-pay", "PAYSTACK_SECRET_KEY": None},
      "is not implemented"),
     ("paystack without key", {"PAYSTACK_SECRET_KEY": None}, "PAYSTACK_SECRET_KEY is required"),

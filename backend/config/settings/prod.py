@@ -202,6 +202,11 @@ if _payment_provider == "moolre":
         _problems.append("MOOLRE_BASE_URL is not the live API (https://api.moolre.com). "
                          "Set ALLOW_MOOLRE_SANDBOX=true only on a non-public staging stack.")
 
+if _payment_provider == "hubtel":
+    for _name in ("HUBTEL_CLIENT_ID", "HUBTEL_CLIENT_SECRET", "HUBTEL_MERCHANT_ACCOUNT"):
+        if not env(_name, ""):
+            _problems.append(f"{_name} is required when PAYMENT_PROVIDER=hubtel.")
+
 if _payment_provider == "sendi":
     for _name in ("SENDI_SECRET_KEY", "SENDI_WEBHOOK_SECRET"):
         if not env(_name, ""):
