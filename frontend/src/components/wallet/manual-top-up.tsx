@@ -12,7 +12,7 @@ import type { ManualTopUpDetails, Paginated, Payment } from "@/lib/types";
 /**
  * Manual Mobile Money top-up, while the payment gateway is paused.
  *
- * The customer sends money to the business wallet through *246#, then submits
+ * The customer sends money to the business wallet by mobile money, then submits
  * the transaction ID and a screenshot. Staff credit it after seeing the money
  * arrive - the screenshot helps them find it, it is never the proof.
  * backend/apps/payments/manual.py.
@@ -215,8 +215,9 @@ function ClaimStep({ payment, manual, onDone }: { payment: Payment; manual: Manu
         <h2 className="text-heading text-ink">1. Send {cedis(payment.amount)}</h2>
         <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-ink-soft">
           <li>
-            Dial <span className="font-mono font-semibold text-ink">{manual.ussd}</span> (ExpressPay) from the phone you
-            pay with.
+            Paying from {manual.network}? Dial{" "}
+            <span className="font-mono font-semibold text-ink">{manual.ussd}</span>. On another network, open its own
+            mobile money menu.
           </li>
           <li>Choose the option to send money to a mobile money wallet, then {manual.network}.</li>
           <li>
