@@ -233,6 +233,15 @@ if _payment_provider == "mojopay":
             != "https://omni.mojo-pay.com":
         _problems.append("MOJOPAY_BASE_URL is not MojoPay's API (https://omni.mojo-pay.com).")
 
+if _payment_provider == "megapay":
+    for _name in ("MEGAPAY_SECRET_KEY", "MEGAPAY_WEBHOOK_SECRET"):
+        if not env(_name, ""):
+            _problems.append(f"{_name} is required when PAYMENT_PROVIDER=megapay.")
+    _megapay_key = env("MEGAPAY_SECRET_KEY", "")
+    if _megapay_key and not _megapay_key.startswith("mp_live_sk_"):
+        # Test keys hit the sandbox: every "deposit" would be free credit.
+        _problems.append("MEGAPAY_SECRET_KEY is not a live key (mp_live_sk_...).")
+
 # An adapter whose endpoints are still blank cannot take a single cedi. Booting
 # with one selected would leave every deposit failing in production while the
 # app looked healthy, so refuse it here instead. This reads a plain data module:

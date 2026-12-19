@@ -15,6 +15,7 @@ from apps.common.errors import ServiceUnavailable
 from apps.payments.base import PaymentProvider
 from apps.payments.hubtel import HubtelProvider
 from apps.payments.manual import ManualDepositProvider
+from apps.payments.megapay import MegaPayProvider
 from apps.payments.mock import MockPaymentProvider
 from apps.payments.mojopay import MojoPayProvider
 from apps.payments.moolre import MoolreProvider
@@ -33,6 +34,7 @@ _REGISTRY: dict[str, type[PaymentProvider]] = {
     # top-ups, which staff settle by hand.
     ManualDepositProvider.key: ManualDepositProvider,
     HubtelProvider.key: HubtelProvider,
+    MegaPayProvider.key: MegaPayProvider,
 }
 
 

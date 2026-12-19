@@ -109,11 +109,13 @@ class PaymentSerializer(serializers.ModelSerializer):
 
     def get_checkout_url(self, obj: Payment) -> str:
         """The hosted checkout page, only while the payment is still open."""
+        from apps.payments.megapay import safe_checkout_url as megapay_checkout
         from apps.payments.sendi import safe_checkout_url
 
         if obj.status != PaymentStatus.PENDING:
             return ""
-        return safe_checkout_url((obj.metadata or {}).get("checkout_url", ""))
+        url = (obj.metadata or {}).get("checkout_url", "")
+        return safe_checkout_url(url) or megapay_checkout(url)
 
 
 class MomoNetworkSerializer(serializers.Serializer):

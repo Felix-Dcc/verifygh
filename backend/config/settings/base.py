@@ -750,6 +750,12 @@ PAYMENT_CREDENTIALS = {
         "webhook_secret": env("MOJOPAY_WEBHOOK_SECRET", ""),
         "base_url": env("MOJOPAY_BASE_URL", "https://omni.mojo-pay.com"),
     },
+    "megapay": {
+        # The live secret key (mp_live_sk_...) from API & Developers, and the
+        # whsec_... secret shown once when the webhook endpoint is added.
+        "secret_key": env("MEGAPAY_SECRET_KEY", ""),
+        "webhook_secret": env("MEGAPAY_WEBHOOK_SECRET", ""),
+    },
     "mock": {"secret_key": env("MOCK_PAYMENT_SECRET", "mock-webhook-secret")},
 }
 
