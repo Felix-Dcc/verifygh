@@ -182,6 +182,33 @@ def test_a_collection_mojopay_cannot_find_is_left_pending(mojopay, user):
     assert payment.status not in (PaymentStatus.SUCCESS, PaymentStatus.FAILED)
 
 
+def test_a_payment_confirmed_after_it_expired_is_credited_once(mojopay, user):
+    """22 Dec 2026: Telecel top-ups confirmed a day late were never credited."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.payments.tasks import expire_stale_payments, recheck_expired_payments
+
+    payment = deposit(user, network="TELECEL", phone="+233201234567")
+    long_ago = timezone.now() - timedelta(hours=26)
+    Payment.objects.filter(pk=payment.pk).update(created_at=long_ago, expires_at=long_ago)
+    expire_stale_payments()
+    payment.refresh_from_db()
+    assert payment.status == PaymentStatus.EXPIRED
+    assert "do not pay again" in payment.failure_reason
+
+    assert recheck_expired_payments() == {"checked": 1, "credited": 0}   # still processing
+    assert get_or_create_wallet(user).balance == Decimal("0.00")
+
+    mojopay.collections[payment.reference]["status"] = "succeeded"
+    assert recheck_expired_payments() == {"checked": 1, "credited": 1}
+    assert recheck_expired_payments() == {"checked": 0, "credited": 0}
+    payment.refresh_from_db()
+    assert payment.status == PaymentStatus.SUCCESS and payment.failure_reason == ""
+    assert get_or_create_wallet(user).balance == Decimal("10.00")
+
+
 # -- webhooks -----------------------------------------------------------------
 
 

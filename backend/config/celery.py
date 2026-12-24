@@ -122,6 +122,11 @@ app.conf.beat_schedule = {
         "task": "apps.payments.tasks.reconcile_recent_payments",
         "schedule": 60.0,
     },
+    # Late confirmations: MojoPay took over a day on Telecel (22 Dec 2026).
+    "recheck-expired-payments": {
+        "task": "apps.payments.tasks.recheck_expired_payments",
+        "schedule": crontab(minute="7,37"),
+    },
 }
 
 # HeroSMS (added 9 Dec 2026) is off: synced only once its key is set, at

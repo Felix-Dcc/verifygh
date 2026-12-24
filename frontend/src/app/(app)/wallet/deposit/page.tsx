@@ -620,7 +620,7 @@ function AwaitingApproval({
           <ClockIcon className="h-6 w-6" />
         </div>
         <h2 className="mt-4 text-title text-ink">
-          {status === "EXPIRED" ? "The prompt expired" : "Payment did not go through"}
+          {status === "EXPIRED" ? "Not confirmed yet" : "Payment did not go through"}
         </h2>
         <p className="mt-1.5 text-sm text-ink-muted">
           {current?.failure_reason ||

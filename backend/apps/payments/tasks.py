@@ -6,6 +6,7 @@ from datetime import timedelta
 from celery import shared_task
 from django.utils import timezone
 
+from apps.payments import manual
 from apps.payments.models import AWAITING_PAYMENT_STATUSES, Payment, PaymentStatus
 from apps.payments.services import reconcile_payment
 
@@ -45,7 +46,14 @@ def expire_stale_payments() -> dict:
             expired += Payment.objects.filter(pk=payment.pk, credited_at__isnull=True,
                                               expires_at__lt=now).update(
                 status=PaymentStatus.EXPIRED,
-                failure_reason="The payment prompt expired before it was approved.",
+                # Only what we know: the network may still confirm it, and
+                # recheck_expired_payments credits it if it does.
+                failure_reason=(
+                    "The payment prompt expired before it was approved."
+                    if payment.provider == manual.KEY else
+                    "Your network has not confirmed this payment. If money left your account, "
+                    "do not pay again: your wallet is credited automatically once it is confirmed."
+                ),
                 completed_at=now,
             )
 
@@ -74,6 +82,32 @@ def reconcile_recent_payments(minutes: int = 120) -> dict:
             credited += 1
 
     logger.info("payments_reconciled", extra={"checked": checked, "credited": credited})
+    return {"checked": checked, "credited": credited}
+
+
+@shared_task(name="apps.payments.tasks.recheck_expired_payments",
+             soft_time_limit=330, time_limit=360)
+def recheck_expired_payments(days: int = 7) -> dict:
+    """Credit payments the provider confirms after we marked them expired.
+
+    22-23 Dec 2026: MojoPay left every Telecel top-up "processing" for over a
+    day, and settled the first ones only once asked again. We stopped asking after
+    15 minutes, so customers who had paid saw "expired" and no money.
+    """
+    since = timezone.now() - timedelta(days=days)
+    # shortcut: newest 300 a run, raise it if over ~40 payments expire a day
+    expired = Payment.objects.filter(
+        status=PaymentStatus.EXPIRED, credited_at__isnull=True, created_at__gte=since,
+    ).exclude(provider=manual.KEY).order_by("-created_at")[:300]
+
+    checked = 0
+    credited = 0
+    for payment in expired:
+        checked += 1
+        if reconcile_payment(payment).status == PaymentStatus.SUCCESS:
+            credited += 1
+
+    logger.info("expired_payments_rechecked", extra={"checked": checked, "credited": credited})
     return {"checked": checked, "credited": credited}
 
 
