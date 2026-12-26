@@ -76,6 +76,9 @@ class MaintenanceState(TimeStampedModel):
     #: Manual MoMo top-ups (apps/payments/manual.py): customers send money to
     #: the business wallet and staff credit it after seeing it arrive.
     manual_deposits = models.BooleanField(default=False)
+    #: The gateway new top-ups go through (apps/payments/registry.py).
+    #: Blank: the server's PAYMENT_PROVIDER.
+    payment_provider = models.CharField(max_length=32, blank=True, default="")
     #: Shown to customers only. Nothing reopens the site by itself.
     expected_back_at = models.DateTimeField(null=True, blank=True)
     updated_by = models.ForeignKey(

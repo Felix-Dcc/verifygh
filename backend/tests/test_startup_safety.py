@@ -66,10 +66,12 @@ SCRUB = set(SAFE) | {"DEBUG", "MOCK_PAYMENT_SECRET", "REQUIRE_POSTGRES", "DB_POO
                     "MOOLRE_USERNAME", "MOOLRE_PUBLIC_KEY", "MOOLRE_ACCOUNT_NUMBER",
                     "MOOLRE_CALLBACK_SECRET", "MOOLRE_BASE_URL", "ALLOW_MOOLRE_SANDBOX",
                     "SENDI_SECRET_KEY", "SENDI_WEBHOOK_SECRET", "SENDI_BASE_URL",
-                    "ALLOW_SENDI_TEST_KEYS"}
+                    "ALLOW_SENDI_TEST_KEYS", "MEGAPAY_SECRET_KEY", "MEGAPAY_WEBHOOK_SECRET",
+                    "MOJOPAY_CLIENT_ID", "MOJOPAY_CLIENT_SECRET", "MOJOPAY_WEBHOOK_SECRET",
+                    "MOJOPAY_BASE_URL"}
 
 
-def boot(**changes) -> subprocess.CompletedProcess:
+def boot(code="print('BOOTED', settings.DEBUG)", **changes) -> subprocess.CompletedProcess:
     child_env = {key: value for key, value in os.environ.items() if key not in SCRUB}
     child_env.update(SAFE)
     for key, value in changes.items():
@@ -79,7 +81,7 @@ def boot(**changes) -> subprocess.CompletedProcess:
             child_env[key] = value
     return subprocess.run(
         [sys.executable, "-c", "import django; django.setup(); "
-         "from django.conf import settings; print('BOOTED', settings.DEBUG)"],
+         "from django.conf import settings; " + code],
         cwd=BACKEND, env=child_env, capture_output=True, text=True, timeout=120,
     )
 
@@ -338,6 +340,13 @@ def test_sendi_boots_with_its_live_credentials():
     result = boot(PAYMENT_PROVIDER="sendi", PAYSTACK_SECRET_KEY=None,
                   SENDI_SECRET_KEY="sk_live_" + "x" * 24, SENDI_WEBHOOK_SECRET="w" * 32)
     assert result.returncode == 0, result.stderr[-2000:]
+
+
+def test_only_gateways_with_live_keys_can_be_switched_to():
+    result = boot(SENDI_SECRET_KEY="sk_live_" + "x" * 24, SENDI_WEBHOOK_SECRET="w" * 32,
+                  MEGAPAY_SECRET_KEY="mp_test_sk_x", MEGAPAY_WEBHOOK_SECRET="w" * 32,
+                  code="print('READY', settings.PAYMENT_GATEWAYS_READY)")
+    assert "READY ['paystack', 'sendi']" in result.stdout, result.stderr[-2000:]
 
 
 def test_mojopay_boots_with_its_credentials():

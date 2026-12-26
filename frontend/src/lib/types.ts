@@ -173,6 +173,11 @@ export type ManualTopUpRow = {
   evidence: { id: string; content_type: string; size: number }[];
 };
 
+export type PaymentGateways = {
+  active: string;
+  gateways: { key: string; name: string; ready: boolean }[];
+};
+
 export type ManualTopUpQueue = {
   settings: ManualTopUpDetails;
   enabled: boolean;

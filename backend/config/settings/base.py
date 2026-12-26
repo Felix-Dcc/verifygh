@@ -463,6 +463,7 @@ VERIFYGH = {
     # Production: textverified (see docs/PROVIDERS.md). Selecting a provider is
     # not permission to sell through it - that is Provider.resale_authorized.
     "VERIFICATION_PROVIDER": env("VERIFICATION_PROVIDER", "mock"),
+    # The starting gateway; staff can switch it in Admin > Payments.
     "PAYMENT_PROVIDER": env("PAYMENT_PROVIDER", "mock"),
     # Providers whose webhook endpoint is live. Defaults to the active provider
     # only. Add the outgoing provider here during a switchover so in-flight
@@ -758,6 +759,10 @@ PAYMENT_CREDENTIALS = {
     },
     "mock": {"secret_key": env("MOCK_PAYMENT_SECRET", "mock-webhook-secret")},
 }
+
+#: Gateways staff may switch to besides PAYMENT_PROVIDER. Production fills this
+#: with every gateway whose live keys pass its boot checks.
+PAYMENT_GATEWAYS_READY: list[str] = []
 
 EXCHANGE_RATE_API_KEY = env("EXCHANGE_RATE_API_KEY", "")
 

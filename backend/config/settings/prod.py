@@ -176,71 +176,83 @@ if not VERIFYGH["REQUIRE_EMAIL_VERIFICATION_FOR_PURCHASE"]:
 _payment_provider = VERIFYGH["PAYMENT_PROVIDER"]
 if _payment_provider == "mock":
     raise ImproperlyConfigured("PAYMENT_PROVIDER=mock is not allowed in production.")
-if _payment_provider == "paystack":
-    _paystack_key = env("PAYSTACK_SECRET_KEY", "")
-    if not _paystack_key:
-        _problems.append("PAYSTACK_SECRET_KEY is required when PAYMENT_PROVIDER=paystack.")
-    elif _paystack_key.startswith("pk_"):
-        _problems.append("PAYSTACK_SECRET_KEY holds a public key (pk_...), not a secret key.")
-    elif not _paystack_key.startswith("sk_live_") and not env_bool(
-        "ALLOW_PAYSTACK_TEST_KEYS", False
-    ):
-        # A test key in production takes no real money but credits real
-        # wallets - every "payment" would be free.
-        _problems.append("PAYSTACK_SECRET_KEY is not a live key (sk_live_...). "
-                         "Set ALLOW_PAYSTACK_TEST_KEYS=true only on a non-public staging stack.")
 
-if _payment_provider == "moolre":
-    for _name in ("MOOLRE_USERNAME", "MOOLRE_PUBLIC_KEY", "MOOLRE_ACCOUNT_NUMBER",
-                  "MOOLRE_CALLBACK_SECRET"):
-        if not env(_name, ""):
-            _problems.append(f"{_name} is required when PAYMENT_PROVIDER=moolre.")
-    # Sandbox payments succeed without any money moving: in production every
-    # "deposit" would be free credit.
-    if env("MOOLRE_BASE_URL", "https://api.moolre.com").rstrip("/") != "https://api.moolre.com" \
-            and not env_bool("ALLOW_MOOLRE_SANDBOX", False):
-        _problems.append("MOOLRE_BASE_URL is not the live API (https://api.moolre.com). "
-                         "Set ALLOW_MOOLRE_SANDBOX=true only on a non-public staging stack.")
 
-if _payment_provider == "hubtel":
-    for _name in ("HUBTEL_CLIENT_ID", "HUBTEL_CLIENT_SECRET", "HUBTEL_MERCHANT_ACCOUNT"):
-        if not env(_name, ""):
-            _problems.append(f"{_name} is required when PAYMENT_PROVIDER=hubtel.")
+def _gateway_problems(provider: str) -> list[str]:
+    """What stops this gateway taking real money: missing, public or test keys."""
+    problems: list[str] = []
+    if provider == "paystack":
+        _paystack_key = env("PAYSTACK_SECRET_KEY", "")
+        if not _paystack_key:
+            problems.append("PAYSTACK_SECRET_KEY is required when PAYMENT_PROVIDER=paystack.")
+        elif _paystack_key.startswith("pk_"):
+            problems.append("PAYSTACK_SECRET_KEY holds a public key (pk_...), not a secret key.")
+        elif not _paystack_key.startswith("sk_live_") and not env_bool(
+            "ALLOW_PAYSTACK_TEST_KEYS", False
+        ):
+            # A test key in production takes no real money but credits real
+            # wallets - every "payment" would be free.
+            problems.append("PAYSTACK_SECRET_KEY is not a live key (sk_live_...). "
+                            "Set ALLOW_PAYSTACK_TEST_KEYS=true only on a non-public "
+                            "staging stack.")
 
-if _payment_provider == "sendi":
-    for _name in ("SENDI_SECRET_KEY", "SENDI_WEBHOOK_SECRET"):
-        if not env(_name, ""):
-            _problems.append(f"{_name} is required when PAYMENT_PROVIDER=sendi.")
-    _sendi_key = env("SENDI_SECRET_KEY", "")
-    if _sendi_key.startswith("pk_"):
-        _problems.append("SENDI_SECRET_KEY holds a public key (pk_...), not a secret key.")
-    elif _sendi_key and not _sendi_key.startswith("sk_live_") and not env_bool(
-        "ALLOW_SENDI_TEST_KEYS", False
-    ):
-        # Test charges complete on SENDI's page without money moving: every
+    if provider == "moolre":
+        for _name in ("MOOLRE_USERNAME", "MOOLRE_PUBLIC_KEY", "MOOLRE_ACCOUNT_NUMBER",
+                      "MOOLRE_CALLBACK_SECRET"):
+            if not env(_name, ""):
+                problems.append(f"{_name} is required when PAYMENT_PROVIDER=moolre.")
+        # Sandbox payments succeed without any money moving: in production every
         # "deposit" would be free credit.
-        _problems.append("SENDI_SECRET_KEY is not a live key (sk_live_...). "
-                         "Set ALLOW_SENDI_TEST_KEYS=true only on a non-public staging stack.")
-    _sendi_url = env("SENDI_BASE_URL", "https://mesendi.com/backend").rstrip("/")
-    if _sendi_url != "https://mesendi.com/backend" and not env_bool("ALLOW_SENDI_TEST_KEYS", False):
-        _problems.append("SENDI_BASE_URL is not the live API (https://mesendi.com/backend).")
+        if env("MOOLRE_BASE_URL", "https://api.moolre.com").rstrip("/") \
+                != "https://api.moolre.com" and not env_bool("ALLOW_MOOLRE_SANDBOX", False):
+            problems.append("MOOLRE_BASE_URL is not the live API (https://api.moolre.com). "
+                            "Set ALLOW_MOOLRE_SANDBOX=true only on a non-public staging stack.")
 
-if _payment_provider == "mojopay":
-    for _name in ("MOJOPAY_CLIENT_ID", "MOJOPAY_CLIENT_SECRET", "MOJOPAY_WEBHOOK_SECRET"):
-        if not env(_name, ""):
-            _problems.append(f"{_name} is required when PAYMENT_PROVIDER=mojopay.")
-    if env("MOJOPAY_BASE_URL", "https://omni.mojo-pay.com").rstrip("/") \
-            != "https://omni.mojo-pay.com":
-        _problems.append("MOJOPAY_BASE_URL is not MojoPay's API (https://omni.mojo-pay.com).")
+    if provider == "hubtel":
+        for _name in ("HUBTEL_CLIENT_ID", "HUBTEL_CLIENT_SECRET", "HUBTEL_MERCHANT_ACCOUNT"):
+            if not env(_name, ""):
+                problems.append(f"{_name} is required when PAYMENT_PROVIDER=hubtel.")
 
-if _payment_provider == "megapay":
-    for _name in ("MEGAPAY_SECRET_KEY", "MEGAPAY_WEBHOOK_SECRET"):
-        if not env(_name, ""):
-            _problems.append(f"{_name} is required when PAYMENT_PROVIDER=megapay.")
-    _megapay_key = env("MEGAPAY_SECRET_KEY", "")
-    if _megapay_key and not _megapay_key.startswith("mp_live_sk_"):
-        # Test keys hit the sandbox: every "deposit" would be free credit.
-        _problems.append("MEGAPAY_SECRET_KEY is not a live key (mp_live_sk_...).")
+    if provider == "sendi":
+        for _name in ("SENDI_SECRET_KEY", "SENDI_WEBHOOK_SECRET"):
+            if not env(_name, ""):
+                problems.append(f"{_name} is required when PAYMENT_PROVIDER=sendi.")
+        _sendi_key = env("SENDI_SECRET_KEY", "")
+        if _sendi_key.startswith("pk_"):
+            problems.append("SENDI_SECRET_KEY holds a public key (pk_...), not a secret key.")
+        elif _sendi_key and not _sendi_key.startswith("sk_live_") and not env_bool(
+            "ALLOW_SENDI_TEST_KEYS", False
+        ):
+            # Test charges complete on SENDI's page without money moving: every
+            # "deposit" would be free credit.
+            problems.append("SENDI_SECRET_KEY is not a live key (sk_live_...). "
+                            "Set ALLOW_SENDI_TEST_KEYS=true only on a non-public staging stack.")
+        _sendi_url = env("SENDI_BASE_URL", "https://mesendi.com/backend").rstrip("/")
+        if _sendi_url != "https://mesendi.com/backend" and not env_bool(
+            "ALLOW_SENDI_TEST_KEYS", False
+        ):
+            problems.append("SENDI_BASE_URL is not the live API (https://mesendi.com/backend).")
+
+    if provider == "mojopay":
+        for _name in ("MOJOPAY_CLIENT_ID", "MOJOPAY_CLIENT_SECRET", "MOJOPAY_WEBHOOK_SECRET"):
+            if not env(_name, ""):
+                problems.append(f"{_name} is required when PAYMENT_PROVIDER=mojopay.")
+        if env("MOJOPAY_BASE_URL", "https://omni.mojo-pay.com").rstrip("/") \
+                != "https://omni.mojo-pay.com":
+            problems.append("MOJOPAY_BASE_URL is not MojoPay's API (https://omni.mojo-pay.com).")
+
+    if provider == "megapay":
+        for _name in ("MEGAPAY_SECRET_KEY", "MEGAPAY_WEBHOOK_SECRET"):
+            if not env(_name, ""):
+                problems.append(f"{_name} is required when PAYMENT_PROVIDER=megapay.")
+        _megapay_key = env("MEGAPAY_SECRET_KEY", "")
+        if _megapay_key and not _megapay_key.startswith("mp_live_sk_"):
+            # Test keys hit the sandbox: every "deposit" would be free credit.
+            problems.append("MEGAPAY_SECRET_KEY is not a live key (mp_live_sk_...).")
+    return problems
+
+
+_problems += _gateway_problems(_payment_provider)
 
 # An adapter whose endpoints are still blank cannot take a single cedi. Booting
 # with one selected would leave every deposit failing in production while the
@@ -254,6 +266,11 @@ if _payment_provider not in IMPLEMENTED_PAYMENT_PROVIDERS:
         "blank pending the provider's official API documentation. "
         f"Implemented: {', '.join(sorted(IMPLEMENTED_PAYMENT_PROVIDERS))}."
     )
+
+# Staff can switch between these in the admin. The same checks apply, so a
+# gateway with a test key can never be chosen.
+PAYMENT_GATEWAYS_READY = sorted(
+    key for key in IMPLEMENTED_PAYMENT_PROVIDERS - {"mock"} if not _gateway_problems(key))
 
 # The mock verification provider hands out simulated numbers. In production
 # that means taking real cedis for nothing.

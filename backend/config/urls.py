@@ -157,6 +157,8 @@ api_v1 = [
     path("admin/overview/", admin_views.AdminOverviewView.as_view(), name="admin-overview"),
     path("admin/charts/", admin_views.AdminChartsView.as_view(), name="admin-charts"),
     path("admin/health/", admin_views.AdminSystemHealthView.as_view(), name="admin-health"),
+    path("admin/payment-gateway/", manual_admin.PaymentGatewayView.as_view(),
+         name="admin-payment-gateway"),
     path("admin/manual-deposits/", manual_admin.ManualDepositsView.as_view(),
          name="admin-manual-deposits"),
     path("admin/manual-deposits/settings/", manual_admin.ManualDepositSettingsView.as_view(),

@@ -4,6 +4,7 @@ import * as React from "react";
 import useSWR from "swr";
 
 import { Pagination } from "@/components/admin/pagination";
+import { PaymentGateway } from "@/components/admin/payment-gateway";
 import {
   AdminToolbar,
   KpiCard,
@@ -113,6 +114,8 @@ export default function AdminPaymentsPage() {
           active={status === "FAILED"}
         />
       </KpiRow>
+
+      <PaymentGateway />
 
       <AdminToolbar>
         <SegmentedControl

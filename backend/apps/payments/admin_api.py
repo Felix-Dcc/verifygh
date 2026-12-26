@@ -1,4 +1,5 @@
-"""Admin > Manual top-ups: the review queue for manual MoMo transfers."""
+"""Admin > Payments gateway switch, and Manual top-ups: the review queue for
+manual MoMo transfers."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ from apps.adminapi.views import AdminBase
 from apps.common.errors import NotFound
 from apps.payments import manual
 from apps.payments.models import Payment, PaymentEvidence, PaymentStatus
+from apps.payments.registry import choose_gateway, gateway_choices
 
 
 def _row(payment: Payment) -> dict:
@@ -34,6 +36,21 @@ def _row(payment: Payment) -> dict:
         "evidence": [{"id": str(item.pk), "content_type": item.content_type, "size": item.size}
                      for item in payment.evidence.all()],
     }
+
+
+class PaymentGatewayView(AdminBase, APIView):
+    """Which gateway new top-ups go through."""
+
+    required_permission = AdminPermission.PAYMENT_VIEW
+
+    def get(self, request):
+        return Response(gateway_choices())
+
+    def post(self, request):
+        self.required_permission = AdminPermission.PROVIDER_MANAGE
+        self.check_permissions(request)
+        return Response(choose_gateway(key=request.data.get("gateway"),
+                                       actor=request.user, request=request))
 
 
 class ManualDepositsView(AdminBase, APIView):
