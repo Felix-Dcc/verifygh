@@ -280,6 +280,42 @@ def test_stacking_up_unapproved_prompts_is_blocked(user, auth):
     assert response.data["error"]["code"] == "TOO_MANY_PENDING_DEPOSITS"
 
 
+def test_prompts_go_to_at_most_three_phone_numbers_a_day(user, auth):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    client = auth(user)
+    first, second, third, fourth = "0241234567", "0241234568", "0241234569", "0241234571"
+    # A manual top-up's sender was never prompted, so it does not use up a number.
+    Payment.objects.create(user=user, reference="VGH-PAY-MANUAL", provider="manual",
+                           amount=Decimal("20.00"), phone="+233241234570", network="MTN",
+                           status=PaymentStatus.SUCCESS)
+    for phone in (first, second, third):
+        assert start_deposit(client, phone=phone).status_code == 201
+    # Failed prompts still count: the phone rang all the same.
+    Payment.objects.filter(user=user).exclude(provider="manual").update(
+        status=PaymentStatus.FAILED)
+
+    refused = start_deposit(client, phone=fourth)
+    assert refused.status_code == 429
+    assert refused.data["error"]["code"] == "TOO_MANY_DEPOSIT_PHONES"
+    assert not Payment.objects.filter(phone="+233241234571").exists()
+
+    # A number already used still works, however it is written.
+    assert start_deposit(client, phone="+233241234567").status_code == 201
+
+    # A day later a new number is fine again.
+    Payment.objects.filter(user=user).update(created_at=timezone.now() - timedelta(hours=25))
+    assert start_deposit(client, phone=fourth).status_code == 201
+
+
+def test_no_quick_amount_is_above_the_maximum(api, settings):
+    settings.VERIFYGH = {**settings.VERIFYGH, "MAX_DEPOSIT": "100.00"}
+    options = api.get("/api/v1/payments/options/").data
+    assert options["quick_amounts"] == ["15.00", "20.00", "50.00", "100.00"]
+
+
 def test_deposit_cannot_push_balance_past_the_cap(user, auth, funded_wallet, settings):
     settings.VERIFYGH = {**settings.VERIFYGH, "MAX_WALLET_BALANCE": "100.00"}
     funded_wallet(user, "95.00")

@@ -138,6 +138,24 @@ def test_deposits_started_together_respect_the_pending_limit(user, catalog, sett
     assert Payment.objects.filter(user=user).count() == MAX_PENDING_DEPOSITS
 
 
+def test_deposits_started_together_respect_the_phone_limit(user, catalog):
+    from apps.payments.services import MAX_DEPOSIT_PHONES_PER_DAY, initiate_deposit
+
+    for index in range(MAX_DEPOSIT_PHONES_PER_DAY - 1):
+        Payment.objects.create(user=user, reference=f"VGH-PHONE-{index}", provider="mock",
+                               amount=Decimal("10.00"), phone=f"+23324123456{index}",
+                               network="MTN", status=PaymentStatus.FAILED)
+
+    def deposit(index):
+        return initiate_deposit(user=_fresh_user(user.pk), amount=Decimal("11.00"),
+                                phone=f"+23324123457{index}", network="MTN").pk
+
+    results = run_concurrently(deposit)
+
+    assert sorted(kind for kind, _ in results) == ["ok", "refused"], results
+    assert _codes(results) == ["TOO_MANY_DEPOSIT_PHONES"]
+
+
 def test_manual_top_ups_started_together_respect_the_open_request_limit(user, settings):
     from apps.common.models import MaintenanceState
     from apps.payments import manual

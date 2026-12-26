@@ -202,6 +202,7 @@ merely stated.
 | Single deposit | GHS 5 – 2,000 |
 | Wallet balance cap | GHS 10,000 |
 | Unapproved pending deposits | 3 |
+| Phone numbers sent payment prompts per 24h | 3 per account |
 | Upstream call budget | 120/min, enforced in front of every provider adapter |
 
 Abuse signals (`SuspiciousActivity`) are recorded for shared devices, order velocity,

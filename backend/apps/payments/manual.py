@@ -107,6 +107,11 @@ def is_enabled() -> bool:
     return bool(state and state.manual_deposits)
 
 
+def _maximum():
+    # Staff cannot approve more than MAX_DEPOSIT, so never ask for more.
+    return min(quantize(_cfg("MANUAL_DEPOSIT_MAX")), quantize(_cfg("MAX_DEPOSIT")))
+
+
 def details() -> dict:
     """What the deposit page needs to show the manual option."""
     number = str(_cfg("MANUAL_DEPOSIT_NUMBER") or "")
@@ -118,7 +123,7 @@ def details() -> dict:
         "account_name": str(_cfg("MANUAL_DEPOSIT_ACCOUNT_NAME") or ""),
         "ussd": str(_cfg("MANUAL_DEPOSIT_USSD") or ""),
         "min": str(quantize(_cfg("MIN_DEPOSIT"))),
-        "max": str(quantize(_cfg("MANUAL_DEPOSIT_MAX"))),
+        "max": str(_maximum()),
     }
 
 
@@ -145,7 +150,7 @@ def start(*, user, amount, request=None) -> Payment:
                                code="EMAIL_NOT_VERIFIED")
 
     amount = quantize(amount)
-    minimum, maximum = quantize(_cfg("MIN_DEPOSIT")), quantize(_cfg("MANUAL_DEPOSIT_MAX"))
+    minimum, maximum = quantize(_cfg("MIN_DEPOSIT")), _maximum()
     if not minimum <= amount <= maximum:
         raise ValidationFailed(
             f"Manual top-ups are between {format_ghs(minimum)} and {format_ghs(maximum)}.")

@@ -227,3 +227,11 @@ def test_staff_switch_it_on_and_off(staff):
                           {"enabled": False, "reason": "Moolre is live"}, format="json")
     assert response.status_code == 200 and response.data["enabled"] is False
     assert AdminAction.objects.filter(action="MANUAL_DEPOSITS_OFF").exists()
+
+
+def test_the_manual_maximum_never_exceeds_what_staff_can_approve(user, auth, api, settings):
+    settings.VERIFYGH = {**settings.VERIFYGH, "MAX_DEPOSIT": "100.00"}
+    assert api.get("/api/v1/payments/options/").data["manual"]["max"] == "100.00"
+    client = auth(user)
+    assert start(client, "100.01").status_code == 400
+    assert start(client, "100.00").status_code == 201

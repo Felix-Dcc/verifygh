@@ -168,6 +168,7 @@ def initiate_deposit(*, user, amount, phone: str, network: str, request=None,
         locked = lock_wallet(wallet)
         if _pending_deposit_count(user) >= MAX_PENDING_DEPOSITS:
             raise _too_many_pending()
+        _check_phone_limit(user, phone)
         if locked.balance + amount > balance_cap:
             raise LimitExceeded(
                 f"That would take your balance above the {format_ghs(balance_cap)} limit.",
@@ -507,6 +508,32 @@ def _check_pending_deposits(user) -> None:
             description=f"{pending} deposits left pending in 15 minutes.",
         )
         raise _too_many_pending()
+
+
+#: How many different numbers one account may send payment prompts to in 24 hours.
+#: In Dec 2026 fraudsters prompted thousands of strangers, about 10 per account.
+MAX_DEPOSIT_PHONES_PER_DAY = 3
+
+
+def _check_phone_limit(user, phone) -> None:
+    """Refuse a prompt to a new number once the day's numbers are used up.
+
+    Call it under the wallet lock, or requests sent together all pass. Failed
+    payments count: the stranger was still prompted.
+    """
+    used = set(
+        Payment.objects.filter(user=user, created_at__gte=timezone.now() - timedelta(days=1))
+        # A manual top-up's number is who sent the money; nobody is prompted.
+        .exclude(provider="manual")
+        .values_list("phone", flat=True)
+    )
+    if phone not in used and len(used) >= MAX_DEPOSIT_PHONES_PER_DAY:
+        logger.warning("deposit_phone_limit", extra={"user_id": str(user.pk)})
+        raise LimitExceeded(
+            f"You can top up from {MAX_DEPOSIT_PHONES_PER_DAY} phone numbers in 24 hours. "
+            "Use a number you have already used, or try again later.",
+            code="TOO_MANY_DEPOSIT_PHONES",
+        )
 
 
 # ---------------------------------------------------------------------------
