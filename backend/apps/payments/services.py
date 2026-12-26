@@ -148,6 +148,10 @@ def initiate_deposit(*, user, amount, phone: str, network: str, request=None,
             code="WALLET_CAP_EXCEEDED",
         )
 
+    from apps.payments.fraud import screen_deposit
+
+    screen_deposit(user=user, amount=amount, phone=phone, request=request)
+
     provider = get_payment_provider()
 
     # A hosted checkout still open for this amount: send the customer back to

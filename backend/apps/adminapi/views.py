@@ -29,6 +29,7 @@ from rest_framework.views import APIView
 from apps.accounts import staff
 from apps.accounts.constants import STAFF_ROLES, AdminPermission, Role
 from apps.accounts.models import LoginAttempt, User
+from apps.accounts.services import suspend_user
 from apps.adminapi.earnings import EARNING, cost_of, earning_rows, revenue_of
 from apps.adminapi.serializers import (
     AdminActionSerializer,
@@ -632,15 +633,7 @@ class AdminUserViewSet(AdminBase, mixins.ListModelMixin, mixins.RetrieveModelMix
                 after={"is_suspended": True}, request=request,
             )
 
-            target.is_suspended = True
-            target.suspended_at = timezone.now()
-            target.suspension_reason = serializer.validated_data["reason"]
-            target.save(update_fields=["is_suspended", "suspended_at", "suspension_reason",
-                                       "updated_at"])
-
-            # Suspension has to take effect now. Without this the user keeps a
-            # valid access token until it expires, and could keep spending.
-            revoked = target.revoke_all_sessions()
+            revoked = suspend_user(target, serializer.validated_data["reason"])
         logger.info(
             "sessions_revoked",
             extra={"user_id": str(target.pk), "reason": "suspended", "tokens": revoked},

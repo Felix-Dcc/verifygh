@@ -37,6 +37,20 @@ EMAIL_CODE_SIGNUP_GRACE_SECONDS = 120
 SELF_EMAIL_CHANGES_ALLOWED = 3
 
 
+def suspend_user(user: User, reason: str) -> int:
+    """Suspend and sign out everywhere. Returns how many sessions were ended.
+
+    The caller records who did it and why, in the same transaction.
+    """
+    user.is_suspended = True
+    user.suspended_at = timezone.now()
+    user.suspension_reason = reason
+    user.save(update_fields=["is_suspended", "suspended_at", "suspension_reason", "updated_at"])
+    # Suspension has to take effect now. Without this the user keeps a valid
+    # access token until it expires, and could keep spending.
+    return user.revoke_all_sessions()
+
+
 def _email_ttl_hours() -> int:
     return int(settings.VERIFYGH["EMAIL_VERIFICATION_TTL_HOURS"])
 

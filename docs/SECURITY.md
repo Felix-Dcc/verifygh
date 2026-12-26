@@ -203,10 +203,12 @@ merely stated.
 | Wallet balance cap | GHS 10,000 |
 | Unapproved pending deposits | 3 |
 | Phone numbers sent payment prompts per 24h | 3 per account |
+| Prompt fraud (`apps/payments/fraud.py`) | a never-paid account is banned at its 3rd unpaid top-up of GHS 100+ to 2 numbers, or its 3rd number over GHS 30, in 24h |
+| Addresses used by 2+ banned accounts in 24h | new accounts cannot top up; paying customers can |
 | Upstream call budget | 120/min, enforced in front of every provider adapter |
 
 Abuse signals (`SuspiciousActivity`) are recorded for shared devices, order velocity,
-deposit anomalies and repeated failed sign-ins. **They never auto-suspend an account** — a
+deposit anomalies and repeated failed sign-ins. **A signal never auto-suspends an account** (only the prompt-fraud rule above does) — a
 shared device is an internet cafe as often as it is abuse. A human decides, with a written
 reason, and that decision is itself recorded.
 
