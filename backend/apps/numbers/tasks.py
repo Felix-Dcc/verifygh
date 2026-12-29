@@ -94,6 +94,32 @@ def send_issue_to_provider(issue_id: str, attempt: int = 1) -> bool:
     return False
 
 
+@shared_task(name="apps.numbers.tasks.email_issue_ticket")
+def email_issue_ticket(issue_id: str, attempt: int = 1) -> bool:
+    """Open the provider's support ticket by email, or ask staff to file it."""
+    from apps.numbers.models import IssueStatus, VerificationIssue
+    from apps.numbers.services import alert_ticket_not_sent, email_ticket
+
+    issue = (VerificationIssue.objects
+             .select_related("order__provider", "order__service", "order__country",
+                             "number_record")
+             .filter(pk=issue_id, status=IssueStatus.AWAITING_PROVIDER,
+                     provider_ticket_filed_at=None).first())
+    if issue is None:
+        return True
+    try:
+        email_ticket(issue)
+        return True
+    except Exception:
+        logger.exception("provider_ticket_email_failed", extra={"issue": issue.reference})
+    if attempt < MAX_REPORT_ATTEMPTS:
+        email_issue_ticket.apply_async(args=[issue_id, attempt + 1],
+                                       countdown=REPORT_RETRY_SECONDS * attempt)
+    else:
+        alert_ticket_not_sent(issue)
+    return False
+
+
 @shared_task(name="apps.numbers.tasks.check_provider_refunds")
 def check_provider_refunds(limit: int = 200) -> dict:
     """Refund customers whose reported verification the provider has refunded.

@@ -224,6 +224,7 @@ its encoded part decoded; both are accepted, since both need our secret.
 | `TEXTVERIFIED_API_KEY` | yes | From the TextVerified dashboard. Secret: never logged, never sent to the browser. |
 | `TEXTVERIFIED_BASE_URL` | no | Leave empty for the documented host. |
 | `TEXTVERIFIED_WEBHOOK_SECRET` | no | Enables signed webhooks (section 9). |
+| `NUMBER_ISSUE_TICKET_EMAIL` | no | Where customer reports are emailed as support tickets, screenshots attached (their API has no ticket call). Empty: staff file them by hand. |
 | `ONLINESIM_*` | no | Legacy; remove once no OnlineSim order is in flight. |
 
 ## 11. Removing OnlineSim

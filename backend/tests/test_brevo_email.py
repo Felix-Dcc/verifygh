@@ -169,6 +169,13 @@ def test_reply_to_cc_and_display_names_are_passed_on(brevo):
     assert body["replyTo"] == {"email": "help@getverifygh.com"}
 
 
+def test_attachments_are_sent_base64_encoded(brevo):
+    email = message()
+    email.attach("NI-1.png", b"\x89PNG", "image/png")
+    BrevoEmailBackend().send_messages([email])
+    assert brevo.calls[0]["json"]["attachment"] == [{"name": "NI-1.png", "content": "iVBORw=="}]
+
+
 @pytest.mark.parametrize(("reply", "says", "retryable"), [
     ((401, {"code": "unauthorized", "message": "Key not found"}), "API key", False),
     ((401, {"code": "unauthorized", "message": "unrecognised IP address"}), "Authorised IPs",

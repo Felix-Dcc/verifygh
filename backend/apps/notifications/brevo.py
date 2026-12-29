@@ -19,6 +19,7 @@ payment or sign-up that triggered it, and no customer ever sees Brevo's words.
 
 from __future__ import annotations
 
+import base64
 import html
 import logging
 import re
@@ -135,10 +136,6 @@ class BrevoEmailBackend(BaseEmailBackend):
         if not sender_email or "@" not in sender_email:
             raise BrevoError("The sender address is not set (BREVO_SENDER_EMAIL).",
                              code="no_sender")
-        if message.attachments:
-            # Nothing in VerifyGH attaches files; refusing beats sending half.
-            raise BrevoError("Attachments are not supported by this backend.",
-                             code="attachments")
 
         def people(addresses):
             out = []
@@ -174,6 +171,11 @@ class BrevoEmailBackend(BaseEmailBackend):
             reply = people(message.reply_to[:1])
             if reply:
                 payload["replyTo"] = reply[0]
+        if message.attachments:
+            payload["attachment"] = [
+                {"name": name, "content": base64.b64encode(content).decode("ascii")}
+                for name, content, _mimetype in message.attachments
+            ]
         if not payload["to"]:
             raise BrevoError("The email has no recipient.", code="no_recipient")
         return payload

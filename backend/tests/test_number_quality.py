@@ -741,6 +741,73 @@ def test_staff_get_a_ticket_pack_and_the_screenshot_customers_do_not(
     assert issue.provider_ticket_filed_at is not None
 
 
+TICKET_EMAIL = "tickets@provider.test"
+
+
+@pytest.fixture
+def ticket_email(settings):
+    settings.VERIFYGH = {**settings.VERIFYGH, "NUMBER_ISSUE_TICKET_EMAIL": TICKET_EMAIL}
+
+
+def tickets():
+    from django.core import mail
+
+    return [m for m in mail.outbox if m.to == [TICKET_EMAIL]]
+
+
+def test_a_report_opens_the_providers_ticket_by_email_with_the_screenshots(
+        customer, delivered, reviewing, ticket_email, settings):
+    from apps.numbers.tasks import email_issue_ticket
+
+    settings.PROVIDER_CREDENTIALS = {
+        **settings.PROVIDER_CREDENTIALS,
+        delivered.provider.adapter_key: {"api_username": "owner@verifygh.test"}}
+    report_with_evidence(customer, delivered, files=[screenshot(), screenshot(GIF, "b.gif")])
+    issue = VerificationIssue.objects.get(order=delivered)
+
+    (ticket,) = tickets()
+    assert delivered.provider_order_id in ticket.subject
+    assert "Account: owner@verifygh.test" in ticket.body
+    assert "I bought this number for Instagram" in ticket.body
+    assert "customer" not in (ticket.subject + ticket.body).lower()
+    assert delivered.phone_number not in ticket.body
+    assert [(a[0], a[1]) for a in ticket.attachments] == [
+        (f"{issue.reference}-1.png", PNG), (f"{issue.reference}-2.gif", GIF)]
+    assert issue.provider_ticket_reference == f"Emailed to {TICKET_EMAIL}"
+    assert issue.provider_ticket_filed_at is not None
+    seen = customer.get(f"/api/v1/orders/{delivered.reference}/").data["issue"]["message"]
+    assert "sent your report and screenshot" in seen
+
+    # A redelivered task must not open a second ticket.
+    assert email_issue_ticket(str(issue.pk)) is True
+    assert len(tickets()) == 1
+
+
+def test_a_ticket_email_that_keeps_failing_goes_back_to_staff(
+        customer, admin_user, delivered, reviewing, ticket_email, monkeypatch):
+    from apps.notifications.models import Notification
+
+    attempts = []
+
+    def refuse(issue):
+        attempts.append(issue.pk)
+        raise RuntimeError("no credits")
+
+    monkeypatch.setattr(numbers, "email_ticket", refuse)
+    assert report_with_evidence(customer, delivered).status_code == 201
+    assert len(attempts) == 5
+    assert VerificationIssue.objects.get(order=delivered).provider_ticket_filed_at is None
+    assert Notification.objects.filter(user=admin_user, title__contains="by hand").exists()
+
+
+def test_no_ticket_is_emailed_for_a_provider_that_does_not_review_reports(
+        customer, delivered, reviewing, ticket_email, monkeypatch):
+    monkeypatch.setattr(verification_mock.MockVerificationProvider, "tracks_report_refunds", False)
+    report_with_evidence(customer, delivered)
+    assert VerificationIssue.objects.filter(order=delivered).exists()
+    assert tickets() == []
+
+
 def test_the_providers_report_window_is_minutes_not_hours(customer, delivered, reviewing):
     """TextVerified declined a claim filed six minutes after the code arrived."""
     from datetime import timedelta

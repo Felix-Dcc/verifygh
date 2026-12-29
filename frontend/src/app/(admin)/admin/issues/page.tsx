@@ -622,7 +622,9 @@ function IssueDialog({
                 </div>
               ) : null}
 
-              {issue.ticket_pack ? <TicketPack pack={issue.ticket_pack} /> : null}
+              {issue.ticket_pack ? (
+                <TicketPack pack={issue.ticket_pack} filed={issue.provider_ticket_reference} />
+              ) : null}
 
               {issue.details ? (
                 <div>
@@ -716,14 +718,15 @@ function IssueDialog({
 }
 
 /**
- * What staff paste into TextVerified's support. Their support is a website
- * form with no API, so a person files the ticket - this makes it a copy and a
- * paste rather than retyping.
+ * What staff paste into TextVerified's support, when the ticket was not emailed
+ * automatically or that email got no answer. Their form has no API.
  */
 function TicketPack({
   pack,
+  filed,
 }: {
   pack: { issue_type: string; verification_id: string; message: string };
+  filed: string;
 }) {
   const toast = useToast();
 
@@ -739,6 +742,11 @@ function TicketPack({
   return (
     <div className="space-y-2 rounded-xl border border-line p-3.5">
       <p className="text-sm font-semibold text-ink">TextVerified ticket</p>
+      {filed ? (
+        <p className="text-caption text-ink-soft">
+          Already filed: {filed}. Only file it again if TextVerified does not answer.
+        </p>
+      ) : null}
       <ol className="list-decimal space-y-0.5 pl-5 text-caption text-ink-muted">
         <li>In TextVerified, open Support and start a new ticket.</li>
         <li>

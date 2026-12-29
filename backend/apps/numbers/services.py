@@ -448,6 +448,10 @@ def report_issue(order, *, user, reason: str, details: str = "",
         from apps.numbers.tasks import send_issue_to_provider
 
         transaction.on_commit(lambda: send_issue_to_provider.delay(str(issue.pk)))
+    if provider_reviews and settings.VERIFYGH["NUMBER_ISSUE_TICKET_EMAIL"]:
+        from apps.numbers.tasks import email_issue_ticket
+
+        transaction.on_commit(lambda: email_issue_ticket.delay(str(issue.pk)))
     _alert_staff_issue_reported(issue, order, user)
     return issue, True
 
@@ -669,12 +673,52 @@ def mark_ticket_filed(issue, *, admin, reason: str, request=None) -> Verificatio
     return issue
 
 
-def ticket_pack(issue: VerificationIssue) -> dict:
-    """Everything staff paste into the provider's support ticket.
+def email_ticket(issue: VerificationIssue) -> None:
+    """Email the ticket pack and the customer's screenshots to the provider's
+    support, and record it as filed. Raises when the email is not accepted."""
+    from django.core.mail import EmailMessage
 
-    The provider's support is a website form with no API, so a person files it;
-    this makes that a copy and a paste. The full phone number stays out - the
-    verification ID identifies it in the provider's history.
+    address = settings.VERIFYGH["NUMBER_ISSUE_TICKET_EMAIL"]
+    account = settings.PROVIDER_CREDENTIALS.get(
+        issue.order.provider.adapter_key, {}).get("api_username", "")
+    pack = ticket_pack(issue)
+    body = f"Account: {account}\n{pack['message']}" if account else pack["message"]
+    email = EmailMessage(
+        subject=f"Refund request {issue.reference}: verification {pack['verification_id']}",
+        body=body, to=[address],
+    )
+    for index, shot in enumerate(issue.evidence.all(), start=1):
+        email.attach(f"{issue.reference}-{index}.{shot.content_type.split('/')[-1]}",
+                     bytes(shot.data), shot.content_type)
+    email.send()
+    # Unless staff recorded a ticket of their own meanwhile.
+    VerificationIssue.objects.filter(pk=issue.pk, provider_ticket_filed_at=None).update(
+        provider_ticket_reference=f"Emailed to {address}"[:80],
+        provider_ticket_filed_at=timezone.now(), updated_at=timezone.now())
+    record_audit(actor=None, action="NUMBER_ISSUE_TICKET_EMAILED", target=issue,
+                 metadata={"order": issue.order.reference})
+
+
+def alert_ticket_not_sent(issue: VerificationIssue) -> None:
+    from apps.accounts.constants import AdminPermission
+    from apps.notifications.staff import alert_staff
+
+    alert_staff(
+        permission=AdminPermission.ISSUE_MANAGE,
+        event="STAFF_ISSUE_REPORTED",
+        title=f"File the ticket for {issue.reference} by hand",
+        body="The automatic ticket email to the provider could not be sent. Open the report "
+             "and file the ticket on the provider's website.",
+        link=f"/admin/issues?q={issue.reference}",
+        reference=issue.reference,
+    )
+
+
+def ticket_pack(issue: VerificationIssue) -> dict:
+    """The provider's support ticket: emailed by email_ticket, or pasted by staff.
+
+    The provider's support is a website form with no API. The full phone number
+    stays out - the verification ID identifies it in the provider's history.
     """
     order = issue.order
     number = (issue.number_record.number_masked if issue.number_record_id
@@ -688,10 +732,11 @@ def ticket_pack(issue: VerificationIssue) -> dict:
         f"Service: {order.service.name}",
         f"Code received: {received}",
         "",
-        f"Our customer reports: {IssueReason(issue.reason).label.lower()}.",
+        # Written as the account holder, who did buy the number.
+        f"I bought this number for {order.service.name} and it did not work.",
     ]
     if issue.details:
-        lines.append(f'Their words: "{issue.details}"')
+        lines.append(f"What happened: {issue.details}")
     lines.append("Screenshot attached. Please review and refund this verification.")
     return {
         "issue_type": IssueReason(issue.reason).label,

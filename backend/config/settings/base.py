@@ -626,6 +626,10 @@ VERIFYGH = {
     # Customers see this as a countdown, and the report button closes with it.
     "NUMBER_ISSUE_PROVIDER_REPORT_WINDOW_MINUTES": env_int(
         "NUMBER_ISSUE_PROVIDER_REPORT_WINDOW_MINUTES", 5),
+    # Where a report the provider reviews (TextVerified) is emailed as a support
+    # ticket, screenshots attached: their API has no ticket call. Empty means
+    # staff file each ticket by hand.
+    "NUMBER_ISSUE_TICKET_EMAIL": env("NUMBER_ISSUE_TICKET_EMAIL", ""),
     # Screenshots a customer attaches to a report.
     "NUMBER_ISSUE_EVIDENCE_MAX_FILES": env_int("NUMBER_ISSUE_EVIDENCE_MAX_FILES", 3),
     "NUMBER_ISSUE_EVIDENCE_MAX_BYTES": env_int("NUMBER_ISSUE_EVIDENCE_MAX_BYTES", 5 * 1024 * 1024),
