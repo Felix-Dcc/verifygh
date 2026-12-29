@@ -681,11 +681,10 @@ def email_ticket(issue: VerificationIssue) -> None:
     address = settings.VERIFYGH["NUMBER_ISSUE_TICKET_EMAIL"]
     account = settings.PROVIDER_CREDENTIALS.get(
         issue.order.provider.adapter_key, {}).get("api_username", "")
-    pack = ticket_pack(issue)
-    body = f"Account: {account}\n{pack['message']}" if account else pack["message"]
+    pack = ticket_pack(issue, account=account)
     email = EmailMessage(
         subject=f"Refund request {issue.reference}: verification {pack['verification_id']}",
-        body=body, to=[address],
+        body=pack["message"], to=[address],
     )
     for index, shot in enumerate(issue.evidence.all(), start=1):
         email.attach(f"{issue.reference}-{index}.{shot.content_type.split('/')[-1]}",
@@ -714,7 +713,16 @@ def alert_ticket_not_sent(issue: VerificationIssue) -> None:
     )
 
 
-def ticket_pack(issue: VerificationIssue) -> dict:
+#: How the ticket words each reason. OTHER has none: the details say it.
+_TICKET_PROBLEM = {
+    IssueReason.NUMBER_ALREADY_LINKED: "the number is already linked to an account",
+    IssueReason.SMS_NOT_RECEIVED: "I didn't receive the SMS",
+    IssueReason.OTP_DID_NOT_WORK: "the code didn't work",
+    IssueReason.SERVICE_REJECTED_NUMBER: "the service rejected the number",
+}
+
+
+def ticket_pack(issue: VerificationIssue, account: str = "") -> dict:
     """The provider's support ticket: emailed by email_ticket, or pasted by staff.
 
     The provider's support is a website form with no API. The full phone number
@@ -725,19 +733,28 @@ def ticket_pack(issue: VerificationIssue) -> dict:
               else mask(order.phone_number, order.country.dial_code))
     received = timezone.localtime(order.code_received_at).strftime("%d %b %Y %H:%M %Z") \
         if order.code_received_at else "-"
+    bought = timezone.localtime(order.created_at).strftime("%d %b %Y")
+    problem = _TICKET_PROBLEM.get(issue.reason)
+    # Written as the account holder, who did buy the number.
     lines = [
-        f"Issue: {IssueReason(issue.reason).label}",
-        f"Verification ID: {order.provider_order_id or '-'}",
-        f"Number: {number}",
-        f"Service: {order.service.name}",
-        f"Code received: {received}",
+        "Hello,",
         "",
-        # Written as the account holder, who did buy the number.
-        f"I bought this number for {order.service.name} and it did not work.",
+        f"I bought a number for {order.service.name} on {bought}, but I couldn't use it"
+        f"{f': {problem}' if problem else ''}. I've attached a screenshot.",
+        "",
     ]
     if issue.details:
-        lines.append(f"What happened: {issue.details}")
-    lines.append("Screenshot attached. Please review and refund this verification.")
+        lines += [f"What happened: {issue.details}", ""]
+    lines += [
+        "Please could you review this and refund the verification?",
+        "",
+        f"Verification ID: {order.provider_order_id or '-'}",
+        f"Number: {number}",
+        f"Code received: {received}",
+    ]
+    if account:
+        lines.append(f"Account: {account}")
+    lines += ["", "Thank you"]
     return {
         "issue_type": IssueReason(issue.reason).label,
         "verification_id": order.provider_order_id,

@@ -723,7 +723,7 @@ def test_staff_get_a_ticket_pack_and_the_screenshot_customers_do_not(
     detail = staff.get(f"/api/v1/admin/number-issues/{issue.reference}/").data
     pack = detail["ticket_pack"]
     assert pack["verification_id"] == delivered.provider_order_id
-    assert "Screenshot attached" in pack["message"]
+    assert "attached a screenshot" in pack["message"]
     assert delivered.phone_number not in pack["message"]  # never the full number
 
     (item,) = detail["evidence"]
@@ -768,7 +768,8 @@ def test_a_report_opens_the_providers_ticket_by_email_with_the_screenshots(
     (ticket,) = tickets()
     assert delivered.provider_order_id in ticket.subject
     assert "Account: owner@verifygh.test" in ticket.body
-    assert "I bought this number for Instagram" in ticket.body
+    assert "I bought a number for Instagram on" in ticket.body
+    assert "couldn't use it: the number is already linked to an account." in ticket.body
     assert "customer" not in (ticket.subject + ticket.body).lower()
     assert delivered.phone_number not in ticket.body
     assert [(a[0], a[1]) for a in ticket.attachments] == [
