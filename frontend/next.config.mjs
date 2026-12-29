@@ -37,6 +37,11 @@ const nextConfig = {
         ],
       },
       {
+        // Signed-in screens stay out of search. A new one must be added here.
+        source: "/:screen(admin|dashboard|wallet|orders|rentals|transactions|account|refer|agent)/:rest*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex" }],
+      },
+      {
         // Bundled service logos and brand icons: tiny, shared by every row that
         // shows them, and only ever replaced by a new deploy.
         source: "/:dir(service-icons|icons)/:file*",

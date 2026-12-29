@@ -77,6 +77,9 @@ class SecurityHeadersMiddleware:
         # same-origin isolated; the CORS allowlist is what restricts it.
         response.setdefault("Cross-Origin-Resource-Policy", "cross-origin")
 
+        # Google crawls logo and sign-in links on this host; none is a search result.
+        response.setdefault("X-Robots-Tag", "noindex")
+
         # Nothing this API returns should ever be cached by a shared proxy:
         # responses are per-user and include balances and order state.
         if request.path.startswith("/api/"):

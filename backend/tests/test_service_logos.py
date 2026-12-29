@@ -147,6 +147,7 @@ def test_an_uploaded_svg_replaces_the_logo_and_is_served_inert(staff, catalog):
     assert served.content == GOOD_SVG
     assert "sandbox" in served["Content-Security-Policy"]
     assert "immutable" in served["Cache-Control"]
+    assert served["X-Robots-Tag"] == "noindex"
 
 
 def test_a_large_enough_png_is_accepted(staff, catalog):
