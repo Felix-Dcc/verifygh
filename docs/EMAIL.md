@@ -50,7 +50,7 @@ step only. The emails that go out this way:
 | `ACCOUNT_CREATED` | Verify your email address | `emails/verify_email.txt` / `.html` |
 | `SECURITY_ALERT` | Reset your password | `emails/password_reset.txt` / `.html` |
 | `SECURITY_ALERT` | Your password was changed | shared layout |
-| `PAYMENT_SUCCESSFUL` / `PAYMENT_FAILED` | Deposit received / failed | shared layout |
+| `PAYMENT_SUCCESSFUL` / `PAYMENT_FAILED` | Deposit received / failed (a failed Mobile Money payment: at most one email per account a day) | shared layout |
 | `ORDER_COMPLETED` | Order completed | shared layout |
 | `REFUND_ISSUED` | Refund issued | shared layout |
 | `ACCOUNT_SUSPENDED` | Account suspended | shared layout |

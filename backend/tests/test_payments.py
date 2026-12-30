@@ -592,3 +592,34 @@ def test_a_deposit_confirmation_email_goes_through_brevo(user, auth, api, brevo,
     assert "credited" in sent[-1]["textContent"] and "75.00" in sent[-1]["textContent"]
     # The money moved whatever the email did.
     assert get_or_create_wallet(user).balance == Decimal("75.00")
+
+
+def test_failed_payments_email_an_account_at_most_once_a_day(user, other_user):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.notifications.models import Notification
+    from apps.payments.services import _mark_unsuccessful
+
+    def fail(owner, n):
+        payment = Payment.objects.create(
+            user=owner, reference=f"VGH-PAY-FAIL{n}", provider="mock", amount=Decimal("20.00"))
+        _mark_unsuccessful(payment, PaymentStatus.FAILED, "declined")
+
+    def sent(owner, channel):
+        return Notification.objects.filter(
+            user=owner, event="PAYMENT_FAILED", channel=channel).count()
+
+    fail(user, 1)
+    fail(user, 2)
+    assert sent(user, "EMAIL") == 1
+    assert sent(user, "IN_APP") == 2
+
+    fail(other_user, 3)
+    assert sent(other_user, "EMAIL") == 1
+
+    Notification.objects.filter(user=user).update(
+        created_at=timezone.now() - timedelta(days=2))
+    fail(user, 4)
+    assert sent(user, "EMAIL") == 2

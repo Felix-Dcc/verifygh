@@ -964,14 +964,22 @@ def _mark_unsuccessful(payment: Payment, status: str, reason: str) -> Payment:
     payment.refresh_from_db()
 
     if status == PaymentStatus.FAILED:
+        from apps.notifications.models import Notification
         from apps.notifications.services import notify
 
+        title = "Payment did not go through"
+        # One email per account a day: on 25 Dec 2026 prompt fraud sent 2,985 of these
+        # and used up the credits that sign-up codes are sent with.
+        emailed_today = Notification.objects.filter(
+            user=payment.user, event="PAYMENT_FAILED", title=title, channel="EMAIL",
+            created_at__gte=timezone.now() - timedelta(days=1),
+        ).exists()
         notify(
             payment.user,
             event="PAYMENT_FAILED",
-            title="Payment did not go through",
+            title=title,
             body="Your Mobile Money payment was not completed. No money has left your account.",
-            channels=("EMAIL", "IN_APP"),
+            channels=("IN_APP",) if emailed_today else ("EMAIL", "IN_APP"),
             context={"reference": payment.reference, "amount": str(payment.amount)},
         )
 
