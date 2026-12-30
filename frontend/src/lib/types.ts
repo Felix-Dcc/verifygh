@@ -718,7 +718,12 @@ export type AdminNumberIssueDetail = AdminNumberIssue & {
   };
   evidence: { id: string; content_type: string; size: number; url: string; created_at: string }[];
   /** What staff paste into the provider's support ticket (AWAITING_PROVIDER). */
-  ticket_pack: { issue_type: string; verification_id: string; message: string } | null;
+  ticket_pack: {
+    issue_type: string;
+    verification_id: string;
+    subject: string;
+    message: string;
+  } | null;
 };
 
 export type NumberIssueBreakdown = {

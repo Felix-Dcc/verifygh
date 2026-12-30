@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { API_URL, ApiError, api } from "@/lib/api";
+import { type CopiedTicket, FILL_TICKET } from "@/lib/fill-ticket";
 import { cedis, formatDateTime } from "@/lib/format";
 import type {
   AdminNumberIssue,
@@ -442,7 +443,7 @@ function IssueDialog({
     if (canManage && open) available.push("reject", "resolve");
     // With the provider: the refund follows theirs, never a staff decision.
     if (issue.status === "AWAITING_PROVIDER") {
-      if (canManage && !issue.provider_ticket_filed_at) available.push("ticket-filed");
+      if (canManage && (!issue.provider_ticket_filed_at || emailedOnly(issue))) available.push("ticket-filed");
       if (canRemedy) available.push("provider-refunded");
       if (canManage) available.push("provider-declined");
     }
@@ -622,9 +623,7 @@ function IssueDialog({
                 </div>
               ) : null}
 
-              {issue.ticket_pack ? (
-                <TicketPack pack={issue.ticket_pack} filed={issue.provider_ticket_reference} />
-              ) : null}
+              {issue.ticket_pack ? <TicketPack issue={issue} /> : null}
 
               {issue.details ? (
                 <div>
@@ -717,61 +716,116 @@ function IssueDialog({
   );
 }
 
-/**
- * What staff paste into TextVerified's support, when the ticket was not emailed
- * automatically or that email got no answer. Their form has no API.
- */
-function TicketPack({
-  pack,
-  filed,
-}: {
-  pack: { issue_type: string; verification_id: string; message: string };
-  filed: string;
-}) {
-  const toast = useToast();
+/** An emailed ticket: TextVerified has not been turning those into tickets on its site. */
+const emailedOnly = (issue: AdminNumberIssue) =>
+  Boolean(issue.provider_ticket_reference?.startsWith("Emailed to"));
 
-  async function copy(text: string, what: string) {
+async function copiedTicket(issue: AdminNumberIssueDetail): Promise<Blob> {
+  const shots = await Promise.all(
+    issue.evidence.map(async (item, index) => {
+      const response = await fetch(`${API_URL}${item.url}`, { credentials: "include" });
+      if (!response.ok) throw new Error("screenshot");
+      const blob = await response.blob();
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+      return {
+        name: `${issue.reference}-${index + 1}.${item.content_type.split("/")[1]}`,
+        type: item.content_type,
+        data: dataUrl.slice(dataUrl.indexOf(",") + 1),
+      };
+    }),
+  );
+  const { subject, message } = issue.ticket_pack!;
+  const ticket: CopiedTicket = { subject, message, shots };
+  return new Blob([JSON.stringify(ticket)], { type: "text/plain" });
+}
+
+/** The provider's ticket, for staff to file on its site with the Fill ticket bookmark. */
+function TicketPack({ issue }: { issue: AdminNumberIssueDetail }) {
+  const toast = useToast();
+  const pack = issue.ticket_pack!;
+
+  async function copy(write: () => Promise<void>, what: string) {
     try {
-      await navigator.clipboard.writeText(text);
+      await write();
       toast.success(`${what} copied`);
     } catch {
-      toast.error("Could not copy", "Select the text and copy it instead.");
+      toast.error("Could not copy", "Copy the message below and attach the screenshot yourself.");
     }
   }
 
   return (
     <div className="space-y-2 rounded-xl border border-line p-3.5">
       <p className="text-sm font-semibold text-ink">TextVerified ticket</p>
-      {filed ? (
+      {issue.provider_ticket_reference ? (
         <p className="text-caption text-ink-soft">
-          Already filed: {filed}. Only file it again if TextVerified does not answer.
+          {emailedOnly(issue)
+            ? "Emailed to TextVerified, but emails have not been showing up as tickets there. File it on their site too."
+            : `Already filed: ${issue.provider_ticket_reference}.`}
         </p>
       ) : null}
+      <p className="text-caption text-ink-muted">
+        First time only: press Ctrl+Shift+B to show your bookmarks bar, then drag{" "}
+        <a
+          // React refuses javascript: links; this one only runs once it is a bookmark.
+          ref={(link) => {
+            link?.setAttribute("href", FILL_TICKET);
+          }}
+          onClick={(event) => {
+            event.preventDefault();
+            toast.error("Drag it to your bookmarks bar", "Then click it there, on TextVerified.");
+          }}
+          className="inline-block cursor-grab rounded-md border border-line bg-sunken px-2 py-0.5 font-semibold text-ink"
+        >
+          Fill ticket
+        </a>{" "}
+        onto it.
+      </p>
       <ol className="list-decimal space-y-0.5 pl-5 text-caption text-ink-muted">
-        <li>In TextVerified, open Support and start a new ticket.</li>
+        <li>Press &quot;Copy ticket&quot; below. It includes the screenshots.</li>
         <li>
-          Choose <span className="font-medium text-ink">{pack.issue_type}</span> and select
-          this verification in your History.
+          In{" "}
+          <a
+            href="https://app.textverified.com/support"
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium text-ink underline"
+          >
+            TextVerified Support
+          </a>
+          , press New Ticket and go on to the message box. If it asks, choose{" "}
+          <span className="font-medium text-ink">{pack.issue_type}</span> and this verification.
         </li>
-        <li>Paste the message below and attach the customer&apos;s screenshot.</li>
-        <li>Then press &quot;Ticket filed&quot; here with the ticket number.</li>
+        <li>Click &quot;Fill ticket&quot; in your bookmarks bar, then press Ctrl+V.</li>
+        <li>Check it, press Create, then press &quot;Ticket filed&quot; here.</li>
       </ol>
       <pre className="whitespace-pre-wrap rounded-lg bg-sunken p-3 text-caption text-ink-soft">
         {pack.message}
       </pre>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="secondary" onClick={() => copy(pack.message, "Message")}>
-          Copy message
+        <Button
+          size="sm"
+          onClick={() =>
+            copy(
+              // The promise goes in whole, so the click still counts once the images load.
+              () => navigator.clipboard.write([new ClipboardItem({ "text/plain": copiedTicket(issue) })]),
+              "Ticket",
+            )
+          }
+        >
+          Copy ticket
         </Button>
-        {pack.verification_id ? (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => copy(pack.verification_id, "Verification ID")}
-          >
-            Copy verification ID
-          </Button>
-        ) : null}
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => copy(() => navigator.clipboard.writeText(pack.message), "Message")}
+        >
+          Copy message only
+        </Button>
       </div>
     </div>
   );

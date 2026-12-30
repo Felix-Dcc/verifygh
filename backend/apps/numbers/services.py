@@ -683,8 +683,7 @@ def email_ticket(issue: VerificationIssue) -> None:
         issue.order.provider.adapter_key, {}).get("api_username", "")
     pack = ticket_pack(issue, account=account)
     email = EmailMessage(
-        subject=f"Refund request {issue.reference}: verification {pack['verification_id']}",
-        body=pack["message"], to=[address],
+        subject=pack["subject"], body=pack["message"], to=[address],
     )
     for index, shot in enumerate(issue.evidence.all(), start=1):
         email.attach(f"{issue.reference}-{index}.{shot.content_type.split('/')[-1]}",
@@ -758,6 +757,7 @@ def ticket_pack(issue: VerificationIssue, account: str = "") -> dict:
     return {
         "issue_type": IssueReason(issue.reason).label,
         "verification_id": order.provider_order_id,
+        "subject": f"Refund request {issue.reference}: verification {order.provider_order_id}",
         "message": "\n".join(lines),
     }
 

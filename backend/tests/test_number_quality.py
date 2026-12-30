@@ -723,6 +723,7 @@ def test_staff_get_a_ticket_pack_and_the_screenshot_customers_do_not(
     detail = staff.get(f"/api/v1/admin/number-issues/{issue.reference}/").data
     pack = detail["ticket_pack"]
     assert pack["verification_id"] == delivered.provider_order_id
+    assert issue.reference in pack["subject"]
     assert "attached a screenshot" in pack["message"]
     assert delivered.phone_number not in pack["message"]  # never the full number
 
