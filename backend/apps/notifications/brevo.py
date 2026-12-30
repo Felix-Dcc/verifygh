@@ -32,6 +32,7 @@ from django.core.mail.backends.base import BaseEmailBackend
 logger = logging.getLogger("verifygh.notifications")
 
 API_URL = "https://api.brevo.com/v3/smtp/email"
+ACCOUNT_URL = "https://api.brevo.com/v3/account"
 
 #: Brevo caps sender and recipient display names at 70 characters.
 NAME_LIMIT = 70
@@ -82,6 +83,24 @@ def text_to_html(text: str) -> str:
         f"<p>{html.escape(p.strip()).replace(chr(10), '<br>')}</p>" for p in paragraphs
     )
     return f"<!DOCTYPE html><html><body>{body or '<p></p>'}</body></html>"
+
+
+def credits_left() -> int:
+    """Email credits left on the Brevo account.
+
+    Sending cannot tell us: with none left Brevo still answers a send with 201
+    (seen 25-29 Dec 2026), and only its own dashboard shows the email failed.
+    """
+    response = requests.get(
+        ACCOUNT_URL, timeout=getattr(settings, "EMAIL_TIMEOUT", 10) or 10,
+        headers={"api-key": settings.BREVO_API_KEY, "accept": "application/json"},
+    )
+    response.raise_for_status()
+    plans = [p for p in response.json()["plan"]
+             if p.get("creditsType") == "sendLimit" and p.get("type") != "sms"]
+    if not plans:
+        raise ValueError("Brevo listed no email plan.")
+    return int(sum(p["credits"] for p in plans))
 
 
 class BrevoEmailBackend(BaseEmailBackend):

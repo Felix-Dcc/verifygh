@@ -264,3 +264,77 @@ def test_the_test_suite_sends_nothing_by_default():
 
     assert settings.EMAIL_BACKEND == "django.core.mail.backends.locmem.EmailBackend"
     assert isinstance(mail.outbox, list)
+
+
+# ---------------------------------------------------------------------------
+# Credits
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def credits(brevo, monkeypatch):
+    """The fake account's email credits; an exception to make the read fail."""
+    from types import SimpleNamespace
+
+    state = SimpleNamespace(left=5000)
+
+    def fake_get(url, headers=None, timeout=None):
+        assert url == "https://api.brevo.com/v3/account"
+        if isinstance(state.left, Exception):
+            raise state.left
+        plan = [{"type": "subscription", "creditsType": "sendLimit", "credits": state.left},
+                {"type": "sms", "creditsType": "sendLimit", "credits": 9999}]
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"plan": plan})
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    return state
+
+
+def check_credits():
+    from apps.notifications.tasks import check_email_credits
+
+    with _capture(execute=True):
+        return check_email_credits()
+
+
+def credit_alerts(channel="EMAIL"):
+    return list(Notification.objects.filter(event="STAFF_EMAIL_CREDITS", channel=channel)
+                .order_by("created_at").values_list("user__email", "title"))
+
+
+def test_admins_are_told_once_at_each_credit_level(credits, admin_user, user):
+    assert check_credits() == 5000
+    assert credit_alerts() == []
+
+    credits.left = 1000
+    check_credits()
+    credits.left = 990
+    check_credits()
+    assert credit_alerts() == [(admin_user.email, "Email credits running low: 1,000 left")]
+
+    credits.left = 200
+    check_credits()
+    credits.left = 0
+    check_credits()
+    assert credit_alerts()[1:] == [(admin_user.email, "Email credits almost gone: 200 left")]
+    assert credit_alerts("IN_APP") == credit_alerts()
+
+
+def test_a_second_shortage_after_a_top_up_is_told_at_once(credits, admin_user):
+    for left in (900, 5000, 800):
+        credits.left = left
+        check_credits()
+    assert len(credit_alerts()) == 2
+
+
+def test_a_failed_credit_check_alerts_nobody(credits, admin_user):
+    credits.left = requests.ConnectionError("down")
+    assert check_credits() is None
+    assert credit_alerts() == []
+
+
+def test_the_credit_check_is_scheduled():
+    from config.celery import app
+
+    assert "apps.notifications.tasks.check_email_credits" in {
+        entry["task"] for entry in app.conf.beat_schedule.values()}

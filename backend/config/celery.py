@@ -60,6 +60,11 @@ app.conf.beat_schedule = {
         "task": "apps.funding.tasks.sync_provider_balances",
         "schedule": 120.0,
     },
+    # Every 10 minutes: on 25 Dec 2026 a fraud wave used about 950 credits an hour.
+    "check-email-credits": {
+        "task": "apps.notifications.tasks.check_email_credits",
+        "schedule": crontab(minute="*/10"),
+    },
     "reconcile-wallets": {
         "task": "apps.wallet.tasks.reconcile_wallets",
         "schedule": crontab(minute=30, hour=2),

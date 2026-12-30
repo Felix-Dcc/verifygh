@@ -85,12 +85,18 @@ recipient addresses are never logged.
 | 401 `unauthorized` | the key is wrong or revoked, or Brevo is blocking this server's IP address | no |
 | 400 about the sender | the sender or its domain is not verified in Brevo | no |
 | 400 `invalid_parameter` | Brevo refused the email, with its reason | no |
-| 402 / `not_enough_credits` | the account has no email credits left | no |
+| 402 / `not_enough_credits` | the account has no email credits left (but see below) | no |
 | 429 | rate-limited | yes |
 | 5xx, timeout, network | Brevo unavailable | yes |
 | no `BREVO_API_KEY` | not configured; nothing is called | - |
 
 A recipient that is not an email address is refused before Brevo is called.
+
+**Out of credits, Brevo usually says nothing.** It answers 201 and drops the
+email, so the notification reads `SENT` (25-29 Dec 2026: four days without
+sign-up codes). So the worker reads the credits left every 10 minutes
+(`apps.notifications.tasks.check_email_credits`) and alerts admins and super
+admins, by bell and email, at 1,000 and again at 200, then daily while low.
 
 ### Production will not boot without a real mailer
 
