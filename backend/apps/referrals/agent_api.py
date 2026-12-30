@@ -13,8 +13,10 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.constants import AdminPermission
+from apps.accounts.constants import AdminPermission, MomoNetwork, momo_networks
 from apps.accounts.models import User
+from apps.accounts.phone import detect_network, format_local
+from apps.accounts.serializers import PhoneField
 from apps.common.errors import NotFound
 from apps.common.permissions import HasPermissionCode, IsActiveUser, IsSupport
 from apps.referrals import agents
@@ -61,6 +63,10 @@ def _agent(agent: Agent) -> dict:
         "commission_percent": str(agent.commission_percent),
         "is_active": agent.is_active,
         "payout_details": agent.payout_details,
+        "payout_phone": format_local(agent.payout_phone),
+        "payout_name": agent.payout_name,
+        "payout_network": agent.payout_network,
+        "payout_requested_at": agent.payout_requested_at,
         "code": code.code,
         "share_url": code.share_url,
         "created_at": agent.created_at,
@@ -86,6 +92,23 @@ class PayoutSerializer(serializers.Serializer):
     amount = serializers.DecimalField(max_digits=12, decimal_places=2)
     reference = serializers.CharField(max_length=80)
     note = serializers.CharField(max_length=255, required=False, allow_blank=True)
+
+
+class PayoutDetailsSerializer(serializers.Serializer):
+    phone = PhoneField(max_length=20)
+    name = serializers.CharField(max_length=80)
+    #: Optional: worked out from the number. The agent's own choice wins, because
+    #: a number keeps its prefix when it is moved to another network.
+    network = serializers.ChoiceField(choices=MomoNetwork.choices, required=False)
+
+    def validate(self, attrs):
+        attrs["network"] = attrs.get("network") or detect_network(attrs["phone"])
+        if not attrs["network"]:
+            raise serializers.ValidationError(
+                {"network": "We could not tell which network this number is on. "
+                            "Please choose it."}
+            )
+        return attrs
 
 
 class _Staff(APIView):
@@ -151,25 +174,48 @@ class AdminAgentPayoutView(_Staff):
         self._need(request, AdminPermission.WALLET_ADJUST)
         serializer = PayoutSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        agent = self._get(pk)
-        agents.record_payout(agent, admin=request.user, request=request,
+        agents.record_payout(self._get(pk), admin=request.user, request=request,
                              **serializer.validated_data)
-        return Response(_agent(agent), status=201)
+        return Response(_agent(self._get(pk)), status=201)
 
 
 class MyAgentView(APIView):
-    """The agent's own page. Says so plainly when the user is not an agent."""
+    """The agent's own page. Says so plainly when the user is not an agent.
+
+    PATCH saves where to be paid; POST saves it and asks for a payout.
+    """
 
     permission_classes = [IsAuthenticated, IsActiveUser]
 
     def get(self, request):
-        agent = Agent.objects.select_related("user").filter(user=request.user).first()
+        agent = self._mine(request)
         if agent is None:
             return Response({"is_agent": False})
         agents.sync(agent)
+        return self._page(agent)
+
+    def patch(self, request):
+        return self._save(request, request_payout=False)
+
+    def post(self, request):
+        return self._save(request, request_payout=True)
+
+    def _mine(self, request) -> Agent | None:
+        return Agent.objects.select_related("user").filter(user=request.user).first()
+
+    def _save(self, request, *, request_payout: bool):
+        agent = self._mine(request)
+        if agent is None:
+            raise NotFound("You are not an agent.")
+        serializer = PayoutDetailsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return self._page(agents.save_payout_details(
+            agent, request_payout=request_payout, request=request, **serializer.validated_data))
+
+    def _page(self, agent: Agent):
         summary = _agent(agent)
         for private in ("id", "email", "full_name"):
             summary.pop(private)
-        return Response({"is_agent": True, **summary,
+        return Response({"is_agent": True, **summary, "networks": momo_networks(),
                          "commissions": _commissions(agent, masked=True),
                          "payouts": _payouts(agent)})

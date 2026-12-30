@@ -37,7 +37,7 @@ import { useToast } from "@/components/ui/toast";
 import { ManualTopUp } from "@/components/wallet/manual-top-up";
 import { OtpStep } from "@/components/wallet/otp-step";
 import { ApiError, api } from "@/lib/api";
-import { cedis, localPhone } from "@/lib/format";
+import { cedis, detectNetwork, localPhone } from "@/lib/format";
 import type { PaymentOptions, Payment as PaymentType, Wallet } from "@/lib/types";
 
 /** How long we keep asking the provider before telling the user to check later. */
@@ -140,12 +140,7 @@ function DepositForm({
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
 
   // Detect the network from the prefix so the user does not have to pick.
-  const detected = React.useMemo(() => {
-    const digits = phone.replace(/\D/g, "");
-    const local = digits.startsWith("233") ? `0${digits.slice(3)}` : digits;
-    const prefix = local.slice(0, 3);
-    return options?.networks.find((item) => item.prefixes.includes(prefix)) ?? null;
-  }, [phone, options]);
+  const detected = React.useMemo(() => detectNetwork(phone, options?.networks), [phone, options]);
 
   // Prefill from the prefix, but only until the customer chooses. Without this
   // guard, editing a single digit of the number would silently snap a ported

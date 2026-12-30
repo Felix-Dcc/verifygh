@@ -26,6 +26,7 @@ from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
 
+from apps.accounts.constants import MomoNetwork
 from apps.common.models import BaseModel
 
 
@@ -372,8 +373,16 @@ class Agent(BaseModel):
     #: Purchases made from here on earn. Reset when a paused agent is resumed,
     #: so nothing bought while they were paused is paid for afterwards.
     active_since = models.DateTimeField()
-    #: Where staff send the money, e.g. "MTN 024 000 0000, Ama Mensah".
+    #: Where staff send the money, e.g. "MTN 024 000 0000, Ama Mensah". Staff may
+    #: type it; when the agent fills in the three fields below, it is built from them.
     payout_details = models.CharField(max_length=120, blank=True, default="")
+    #: What the agent entered, E.164. Emptied when staff type something else above.
+    payout_phone = models.CharField(max_length=16, blank=True, default="")
+    payout_name = models.CharField(max_length=80, blank=True, default="")
+    payout_network = models.CharField(max_length=10, choices=MomoNetwork.choices, blank=True,
+                                      default="")
+    #: Set when the agent asks to be paid, cleared when staff record a payout.
+    payout_requested_at = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
         related_name="agents_registered",

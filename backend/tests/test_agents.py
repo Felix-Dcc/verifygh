@@ -234,6 +234,61 @@ def test_a_payout_reduces_what_is_owed_and_cannot_exceed_it(agent, staff, custom
     assert mine(other_user)["balance"] == str(-owed)
 
 
+def test_an_agent_asks_for_a_payout_and_can_correct_where_it_goes(
+        agent, staff, customer, admin_user, other_user, mailoutbox):
+    url = "/api/v1/referrals/agent/"
+    ama = sign_in(other_user, "Correct-Horse-Battery-2")
+    details = {"phone": "+233 24 123 4567", "name": "Ama Mensah"}
+
+    # Nothing owed, nothing to ask for - and the details are not half-saved.
+    assert ama.post(url, details, format="json").status_code == 400
+    assert ama.get(url).data["payout_details"] == ""
+
+    owed = five_percent(profit(buy(customer)))
+    with _capture(execute=True):
+        asked = ama.post(url, details, format="json")
+    assert asked.status_code == 200, asked.data
+    assert asked.data["payout_network"] == "MTN"  # from the 024 prefix
+    assert asked.data["payout_requested_at"]
+    assert admin_user.notifications.filter(event="STAFF_AGENT_PAYOUT").exists()
+    assert ama.post(url, details, format="json").status_code == 409
+
+    # Moved to Telecel with the same number: the agent's choice beats the prefix,
+    # the request stands, and they are told by email.
+    mailoutbox.clear()
+    with _capture(execute=True):
+        edited = ama.patch(url, {**details, "network": "TELECEL"}, format="json")
+    assert edited.status_code == 200, edited.data
+    assert edited.data["payout_requested_at"]
+    assert [mail.to for mail in mailoutbox] == [[other_user.email]]
+    row = staff.get("/api/v1/admin/agents/").data["results"][0]
+    assert row["payout_details"] == "Telecel Cash 024 123 4567, Ama Mensah"
+
+    paid = staff.post(f"/api/v1/admin/agents/{agent.pk}/payouts/",
+                      {"amount": str(owed), "reference": "MOMO-1"}, format="json")
+    assert paid.data["payout_requested_at"] is None
+
+    # Staff typing something else replaces what the agent entered.
+    typed = staff.patch(f"/api/v1/admin/agents/{agent.pk}/", {"payout_details": "Pay in person"},
+                        format="json").data
+    assert typed["payout_details"] == "Pay in person" and typed["payout_phone"] == ""
+
+
+def test_payout_details_are_checked(agent, customer, other_user):
+    url = "/api/v1/referrals/agent/"
+    ama = sign_in(other_user, "Correct-Horse-Battery-2")
+    good = {"phone": "0201234567", "name": "Ama Mensah"}
+
+    assert ama.patch(url, {**good, "phone": "12345"}, format="json").status_code == 400
+    assert ama.patch(url, {**good, "name": " "}, format="json").status_code == 400
+    # 023 belongs to none of the three networks, so the agent has to say.
+    assert ama.patch(url, {**good, "phone": "0231234567"}, format="json").status_code == 400
+    assert ama.patch(url, {**good, "phone": "0231234567", "network": "MTN"},
+                     format="json").status_code == 200
+    # Kwame is not an agent.
+    assert customer.patch(url, good, format="json").status_code == 404
+
+
 # ---------------------------------------------------------------------------
 # Who may do what
 # ---------------------------------------------------------------------------

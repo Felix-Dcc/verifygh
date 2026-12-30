@@ -65,6 +65,7 @@ const KINDS: Record<string, Kind> = {
   STAFF_ISSUE_REPORTED: { icon: FlagIcon, tone: "warn" },
   STAFF_MAINTENANCE: { icon: ShieldIcon, tone: "warn" },
   STAFF_MANUAL_DEPOSIT: { icon: WalletIcon, tone: "warn" },
+  STAFF_AGENT_PAYOUT: { icon: WalletIcon, tone: "warn" },
   STAFF_EMAIL_CREDITS: { icon: MailIcon, tone: "danger" },
   STAFF_CHAT_WAITING: { icon: MessageIcon, tone: "warn" },
   SUPPORT_REPLY: { icon: MessageIcon, tone: "neutral" },

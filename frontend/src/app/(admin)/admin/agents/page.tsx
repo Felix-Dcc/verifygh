@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api } from "@/lib/api";
-import { cedis } from "@/lib/format";
+import { cedis, formatDate } from "@/lib/format";
 
 /**
  * Admin > Agents: people who earn a cash commission on what the customers
@@ -35,6 +35,7 @@ type Agent = {
   commission_percent: string;
   is_active: boolean;
   payout_details: string;
+  payout_requested_at: string | null;
   code: string;
   share_url: string;
   created_at: string;
@@ -117,6 +118,9 @@ export default function AdminAgentsPage() {
                         {agent.email} · code {agent.code}
                       </p>
                       {agent.is_active ? null : <Badge tone="warn">Paused</Badge>}
+                      {agent.payout_requested_at ? (
+                        <Badge tone="warn">Payout requested {formatDate(agent.payout_requested_at)}</Badge>
+                      ) : null}
                     </td>
                     <td className="tabular py-2.5 pr-3">{Number.parseFloat(agent.commission_percent)}%</td>
                     <td className="tabular py-2.5 pr-3">{agent.customers}</td>
@@ -138,7 +142,14 @@ export default function AdminAgentsPage() {
                           </Button>
                         ) : null}
                         {canPay && Number.parseFloat(agent.balance) > 0 ? (
-                          <Button size="sm" onClick={() => setPaying(agent)}>
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              setPaying(agent);
+                              // Agents can change where they are paid: show the latest before money is sent.
+                              void mutate();
+                            }}
+                          >
                             Record payout
                           </Button>
                         ) : null}
@@ -159,7 +170,13 @@ export default function AdminAgentsPage() {
         onSaved={mutate}
       />
       {editing ? <EditDialog agent={editing} onClose={() => setEditing(null)} onSaved={mutate} /> : null}
-      {paying ? <PayoutDialog agent={paying} onClose={() => setPaying(null)} onSaved={mutate} /> : null}
+      {paying ? (
+        <PayoutDialog
+          agent={data?.results.find((agent) => agent.id === paying.id) ?? paying}
+          onClose={() => setPaying(null)}
+          onSaved={mutate}
+        />
+      ) : null}
       {viewing ? <DetailDialog agent={viewing} onClose={() => setViewing(null)} /> : null}
     </div>
   );
@@ -278,7 +295,12 @@ function EditDialog({
     setBusy(true);
     setError("");
     try {
-      await api.patch(`${KEY}${agent.id}/`, { ...form, is_active: form.is_active === "yes" });
+      await api.patch(`${KEY}${agent.id}/`, {
+        ...form,
+        is_active: form.is_active === "yes",
+        // Only when edited here, or saving a rate would undo a change the agent just made.
+        payout_details: form.payout_details === agent.payout_details ? undefined : form.payout_details,
+      });
       toast.success("Agent updated");
       await onSaved();
       onClose();

@@ -1,6 +1,8 @@
 /** Display helpers. Ghanaian conventions by default: cedis, local phone
  *  formatting, Accra time. */
 
+import type { MomoNetwork } from "@/lib/types";
+
 const GHS = new Intl.NumberFormat("en-GH", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
@@ -68,6 +70,13 @@ export function localPhone(phone: string | null | undefined): string {
   if (digits.startsWith("233")) digits = `0${digits.slice(3)}`;
   if (digits.length !== 10) return phone;
   return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`;
+}
+
+/** The MoMo network a number's prefix belongs to, or null. Only a guess: numbers can move network. */
+export function detectNetwork(phone: string, networks: MomoNetwork[] | undefined): MomoNetwork | null {
+  const digits = phone.replace(/\D/g, "");
+  const local = digits.startsWith("233") ? `0${digits.slice(3)}` : digits;
+  return networks?.find((item) => item.prefixes.includes(local.slice(0, 3))) ?? null;
 }
 
 /**

@@ -22,8 +22,10 @@ from django.db import transaction
 from django.db.models import Count, Sum
 from django.utils import timezone
 
+from apps.accounts.constants import AdminPermission, MomoNetwork
+from apps.accounts.phone import format_local
 from apps.adminapi.earnings import EARNING
-from apps.audit.services import record_admin_action
+from apps.audit.services import record_admin_action, record_audit
 from apps.common.errors import Conflict, ValidationFailed
 from apps.common.money import format_ghs, quantize
 from apps.orders.models import Order
@@ -204,7 +206,10 @@ def update(agent: Agent, *, percent=None, is_active=None, payout_details=None,
     if percent is not None:
         agent.commission_percent = _check_percent(percent)
     if payout_details is not None:
-        agent.payout_details = str(payout_details).strip()[:120]
+        payout_details = str(payout_details).strip()[:120]
+        if payout_details != agent.payout_details:
+            agent.payout_details = payout_details
+            agent.payout_phone = agent.payout_name = agent.payout_network = ""
     if is_active is not None and bool(is_active) != agent.is_active:
         agent.is_active = bool(is_active)
         if agent.is_active:
@@ -219,6 +224,58 @@ def update(agent: Agent, *, percent=None, is_active=None, payout_details=None,
         request=request,
     )
     return agent
+
+
+@transaction.atomic
+def save_payout_details(agent: Agent, *, phone: str, name: str, network: str,
+                        request_payout: bool = False, request=None) -> Agent:
+    """The agent says where to be paid and, with `request_payout`, asks for what is owed."""
+    sync(agent)
+    agent = _lock(agent)
+    before = agent.payout_details
+
+    agent.payout_phone, agent.payout_name, agent.payout_network = phone, name, network
+    agent.payout_details = f"{MomoNetwork(network).label} {format_local(phone)}, {name}"
+    if request_payout:
+        owed = Decimal(totals(agent)["balance"])
+        if owed <= ZERO:
+            raise ValidationFailed("You have no commission to be paid yet.")
+        if agent.payout_requested_at:
+            raise Conflict("You have already asked for a payout. We will pay you soon.")
+        agent.payout_requested_at = timezone.now()
+    agent.save()
+
+    if agent.payout_details != before:
+        record_audit(actor=agent.user, action="AGENT_PAYOUT_DETAILS", target=agent, request=request,
+                     metadata={"before": before, "after": agent.payout_details})
+        if before:
+            # By email too: someone inside the account could be redirecting the money.
+            _tell_payout_details_changed(agent)
+    if request_payout:
+        from apps.notifications.staff import alert_staff
+
+        # No number here: the agent can still change it, and the admin shows the current one.
+        alert_staff(
+            permission=AdminPermission.WALLET_ADJUST, event="STAFF_AGENT_PAYOUT",
+            title=f"Agent payout requested: {format_ghs(owed)}",
+            body=f"{agent.user.email} asked to be paid their commission. Send it to the mobile "
+                 "money details shown in Admin > Agents, then record the payout.",
+            link="/admin/agents", reference=str(agent.pk),
+        )
+    return agent
+
+
+def _tell_payout_details_changed(agent: Agent) -> None:
+    from apps.notifications.models import Channel, NotificationEvent
+    from apps.notifications.services import notify
+
+    details, user = agent.payout_details, agent.user
+    transaction.on_commit(lambda: notify(
+        user, event=NotificationEvent.SECURITY_ALERT, title="Your payout details were changed",
+        body=f"Your commission will now be sent to {details}. If this was not you, change your "
+             "password and message support straight away.",
+        channels=(Channel.IN_APP, Channel.EMAIL), metadata={"link": "/agent"},
+    ))
 
 
 @transaction.atomic
@@ -241,6 +298,8 @@ def record_payout(agent: Agent, *, amount, reference: str, note: str = "",
         agent=agent, amount=amount, reference=reference[:80], note=note.strip()[:255],
         paid_by=admin,
     )
+    agent.payout_requested_at = None
+    agent.save()
     record_admin_action(
         admin=admin, action="AGENT_PAYOUT", target=agent,
         reason=note.strip() or "Commission paid by mobile money",

@@ -11,7 +11,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.constants import NETWORK_PREFIXES, MomoNetwork
+from apps.accounts.constants import momo_networks
 from apps.common.errors import NotFound
 from apps.common.middleware import get_client_ip
 from apps.common.permissions import IsActiveUser
@@ -163,15 +163,7 @@ class PaymentOptionsView(APIView):
         # that is guaranteed to fail on submit.
         blocked = deposits_blocked_reason()
         from apps.payments import manual
-        networks = [
-            {
-                "value": str(value),
-                "label": label,
-                "prefixes": list(NETWORK_PREFIXES.get(value, ())),
-            }
-            for value, label in MomoNetwork.choices
-            if value in supported
-        ]
+        networks = [item for item in momo_networks() if item["value"] in supported]
         return Response(
             {
                 "networks": networks,

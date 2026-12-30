@@ -109,3 +109,9 @@ NETWORK_PREFIXES: dict[str, tuple[str, ...]] = {
     MomoNetwork.TELECEL: ("020", "050"),
     MomoNetwork.AT: ("026", "027", "056", "057"),
 }
+
+
+def momo_networks() -> list[dict]:
+    """Every network with its prefixes, as the forms need them to detect one."""
+    return [{"value": str(value), "label": label, "prefixes": list(NETWORK_PREFIXES.get(value, ()))}
+            for value, label in MomoNetwork.choices]
