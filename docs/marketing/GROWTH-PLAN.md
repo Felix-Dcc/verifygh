@@ -88,7 +88,7 @@ exact figures.
   Google/Gmail GH₵13.50 · Facebook GH₵15.50 · Telegram GH₵16.00 · WhatsApp GH₵25.50.
   Cheapest service seen: GH₵4.50 (Airbnb). Prices move with provider cost and the cedi.
 - Paid from a prepaid **cedi wallet** topped up with **MTN MoMo, Telecel Cash, AT Money**.
-  Top-up GH₵10–2,000. The checkout page adds **1.4%** (GH₵10 costs about GH₵10.14).
+  Top-up GH₵10–2,000. The checkout page adds **2.8%** (GH₵20 costs about GH₵20.56).
 - **Automatic full refund** to the wallet if no code arrives before the number expires.
 - Free account, email + password or Google; email must be confirmed before buying.
 - Referral programme: friend gets GH₵2 promo credit after a GH₵10+ first top-up;
@@ -102,7 +102,7 @@ exact figures.
 - **Pays the way Ghanaians pay.** No card, no crypto, no dollars — the single biggest
   barrier to the global SMS-verification sites, which want a USD card or crypto.
 - **Price shown in cedis before buying, nothing added at checkout** (apart from the
-  disclosed 1.4% top-up fee).
+  disclosed 2.8% top-up fee).
 - **Refunds are automatic.** Informal resellers on WhatsApp/Telegram ask you to trust
   them; VerifyGH refunds by itself. This is the strongest trust message you own.
 - **Premium, mobile-first site.** Navy-to-green brand, live product mockups, clear FAQ.

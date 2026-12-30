@@ -88,8 +88,8 @@ class SendiProvider(PaymentProvider):
     supported_networks = (MomoNetwork.MTN, MomoNetwork.TELECEL, MomoNetwork.AT)
     hosted_checkout = True
     customer_fee_note = (
-        "You'll finish paying on SENDI's secure checkout page. SENDI adds a 1.4% fee there - "
-        "GH₵10.00 costs about GH₵10.14. Your wallet is credited the full amount you enter."
+        "You'll finish paying on SENDI's secure checkout page. SENDI adds a 2.8% fee there - "
+        "GH₵20.00 costs about GH₵20.56. Your wallet is credited the full amount you enter."
     )
 
     def __init__(self, config: dict | None = None):
