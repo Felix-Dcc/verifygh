@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from datetime import timedelta
 
 from celery import shared_task
@@ -85,29 +86,40 @@ def reconcile_recent_payments(minutes: int = 120) -> dict:
     return {"checked": checked, "credited": credited}
 
 
-@shared_task(name="apps.payments.tasks.recheck_expired_payments",
-             soft_time_limit=330, time_limit=360)
-def recheck_expired_payments(days: int = 7) -> dict:
+@shared_task(name="apps.payments.tasks.recheck_expired_payments")
+def recheck_expired_payments(days: int = 7, parts: int = 1) -> dict:
     """Credit payments the provider confirms after we marked them expired.
 
     22-23 Dec 2026: MojoPay left every Telecel top-up "processing" for over a
     day, and settled the first ones only once asked again. We stopped asking after
     15 minutes, so customers who had paid saw "expired" and no money.
+
+    Run every minute with `parts=30`, each payment gets its own minute and is
+    asked about twice an hour. Asking about all of them at once used up SENDI's
+    request limit, and it refused customers' new top-ups (31 Dec 2026).
     """
-    since = timezone.now() - timedelta(days=days)
-    # shortcut: newest 300 a run, raise it if over ~40 payments expire a day
+    started = time.monotonic()
+    now = timezone.now()
     expired = Payment.objects.filter(
-        status=PaymentStatus.EXPIRED, credited_at__isnull=True, created_at__gte=since,
-    ).exclude(provider=manual.KEY).order_by("-created_at")[:300]
+        status=PaymentStatus.EXPIRED, credited_at__isnull=True,
+        created_at__gte=now - timedelta(days=days),
+    ).exclude(provider=manual.KEY).order_by("-created_at")
+    due = [pk for pk in expired.values_list("pk", flat=True)
+           if pk.int % parts == now.minute % parts]
 
     checked = 0
     credited = 0
-    for payment in expired:
+    # shortcut: newest 20 a run, raise `parts` (to 60 at most) past ~400 expired a week
+    for payment in expired.filter(pk__in=due[:20]):
+        # A provider that hangs must not hold one of the two worker slots.
+        if time.monotonic() - started > 20:
+            break
         checked += 1
         if reconcile_payment(payment).status == PaymentStatus.SUCCESS:
             credited += 1
 
-    logger.info("expired_payments_rechecked", extra={"checked": checked, "credited": credited})
+    logger.info("expired_payments_rechecked",
+                extra={"checked": checked, "due": len(due), "credited": credited})
     return {"checked": checked, "credited": credited}
 
 

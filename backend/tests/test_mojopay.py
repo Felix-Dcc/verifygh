@@ -209,6 +209,30 @@ def test_a_payment_confirmed_after_it_expired_is_credited_once(mojopay, user):
     assert get_or_create_wallet(user).balance == Decimal("10.00")
 
 
+def test_expired_payments_are_rechecked_a_few_at_a_time(user, monkeypatch):
+    """31 Dec 2026: asking about all of them at once used up SENDI's request
+    limit, and a customer's new top-up was refused."""
+    from collections import Counter
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.payments import tasks
+
+    Payment.objects.bulk_create(
+        Payment(user=user, provider="sendi", reference=f"T-{n}", amount=Decimal("15.00"),
+                phone="+233241234567", network="MTN", status=PaymentStatus.EXPIRED)
+        for n in range(60))
+    asked = Counter()
+    monkeypatch.setattr(tasks, "reconcile_payment",
+                        lambda payment: asked.update([payment.pk]) or payment)
+    start = timezone.now()
+    for minute in range(30):
+        monkeypatch.setattr(tasks.timezone, "now", lambda m=minute: start + timedelta(minutes=m))
+        assert tasks.recheck_expired_payments(parts=30)["checked"] <= 20
+    assert len(asked) == 60 and set(asked.values()) == {1}
+
+
 # -- webhooks -----------------------------------------------------------------
 
 

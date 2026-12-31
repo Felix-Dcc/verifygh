@@ -130,7 +130,8 @@ app.conf.beat_schedule = {
     # Late confirmations: MojoPay took over a day on Telecel (22 Dec 2026).
     "recheck-expired-payments": {
         "task": "apps.payments.tasks.recheck_expired_payments",
-        "schedule": crontab(minute="7,37"),
+        "schedule": crontab(),  # every minute, a thirtieth of them each time
+        "kwargs": {"parts": 30},
     },
 }
 
